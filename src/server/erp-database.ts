@@ -89,6 +89,10 @@ import {
   normalizeManualSheetIngredientQuantity,
   resolveManualSheetIngredientMaterial,
 } from '../app/core/utils/manual-sheet-ingredients.js';
+import {
+  lotNumberEquals,
+  normalizeLotNumber,
+} from '../app/core/utils/lot-number.utils.js';
 import { loadState } from './database/persistence.js';
 import {
   loadRelationalState,
@@ -2545,6 +2549,8 @@ export class ErpDatabase {
   private normalizeLotStructureData(input: {
     lotNumber: string;
     productionDate: string;
+    productName?: string;
+    expirationDate?: string;
     ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
     marmitas: ProductionMarmitaSheetRow[];
     packaging: {
@@ -2560,14 +2566,27 @@ export class ErpDatabase {
     ProductionLotStructure,
     | 'lotNumber'
     | 'productionDate'
+    | 'productName'
+    | 'expirationDate'
     | 'ingredientMaterialIds'
     | 'marmitas'
     | 'packaging'
     | 'commitmentReference'
     | 'operatorNotes'
   > {
-    const lotNumber = String(input.lotNumber || '').trim();
+    const lotNumber = normalizeLotNumber(input.lotNumber, input.productionDate);
     if (!lotNumber) throw new Error('El número de lote es obligatorio');
+
+    const expirationDate = String(input.expirationDate || '').trim() || undefined;
+    if (expirationDate) {
+      const productionMs = Date.parse(input.productionDate);
+      const expirationMs = Date.parse(expirationDate);
+      if (Number.isFinite(productionMs) && Number.isFinite(expirationMs)) {
+        if (expirationMs < productionMs) {
+          throw new Error('La fecha EXP no puede ser anterior a la fecha de producción');
+        }
+      }
+    }
 
     const yieldPercent = this.round(input.packaging.rendimiento ?? 88.6, 2);
     if (!Number.isFinite(yieldPercent) || yieldPercent <= 0 || yieldPercent > 100) {
@@ -2706,6 +2725,8 @@ export class ErpDatabase {
     return {
       lotNumber,
       productionDate: input.productionDate,
+      productName: String(input.productName || '').trim() || undefined,
+      expirationDate,
       ingredientMaterialIds: input.ingredientMaterialIds,
       marmitas,
       packaging,
@@ -2720,8 +2741,8 @@ export class ErpDatabase {
   ): ProductionLotStructure {
     const actor = this.manualOrderActor(actorInput);
     const data = this.normalizeLotStructureData(input);
-    const duplicate = this.getLotStructures().find(
-      (entry) => entry.lotNumber === data.lotNumber
+    const duplicate = this.getLotStructures().find((entry) =>
+      lotNumberEquals(entry.lotNumber, data.lotNumber, entry.productionDate)
     );
     if (duplicate) {
       throw new Error(
@@ -2731,7 +2752,7 @@ export class ErpDatabase {
     const existingOrder = this.state.productionOrders.find(
       (order) =>
         order.mode === 'manual' &&
-        order.lotNumber === data.lotNumber &&
+        lotNumberEquals(order.lotNumber, data.lotNumber, order.productionDate) &&
         order.status !== 'anulada'
     );
     if (existingOrder) {
@@ -2764,6 +2785,8 @@ export class ErpDatabase {
       details: {
         targetId: structure.id,
         targetCode: structure.lotNumber,
+        productName: structure.productName,
+        expirationDate: structure.expirationDate,
         marmitas: structure.marmitas.length,
         presentations: structure.packaging.presentations?.length ?? 1,
       },
@@ -2786,7 +2809,9 @@ export class ErpDatabase {
     }
     const data = this.normalizeLotStructureData(input);
     const duplicate = this.getLotStructures().find(
-      (entry) => entry.id !== structureId && entry.lotNumber === data.lotNumber
+      (entry) =>
+        entry.id !== structureId &&
+        lotNumberEquals(entry.lotNumber, data.lotNumber, entry.productionDate)
     );
     if (duplicate) {
       throw new Error(`Ya existe la estructura del lote ${data.lotNumber}`);
@@ -2809,6 +2834,8 @@ export class ErpDatabase {
       details: {
         targetId: structure.id,
         targetCode: structure.lotNumber,
+        productName: structure.productName,
+        expirationDate: structure.expirationDate,
       },
     });
     return structure;
@@ -3922,6 +3949,8 @@ export class ErpDatabase {
     input: {
       lotNumber: string;
       productionDate: string;
+      productName?: string;
+      expirationDate?: string;
       ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
       marmitas: ProductionMarmitaSheetRow[];
       packaging: {
@@ -4103,7 +4132,7 @@ export class ErpDatabase {
     const duplicate = this.state.productionOrders.find(
       (order) =>
         order.mode === 'manual' &&
-        order.lotNumber === input.lotNumber &&
+        lotNumberEquals(order.lotNumber, input.lotNumber, input.productionDate) &&
         order.status !== 'anulada'
     );
     if (duplicate) {
@@ -4462,15 +4491,17 @@ export class ErpDatabase {
       orderNumber,
       recipeId: 'manual-sheet',
       recipeName: 'Planilla manual de marmitas',
-      flavor: 'Guayaba Criolla',
+      flavor: String(input.productName || '').trim() || 'Guayaba Criolla',
       presentation: orderPresentation,
       targetUnits: totalUnits,
       batchCount: 1,
-      lotNumber: input.lotNumber,
+      lotNumber: normalizeLotNumber(input.lotNumber, input.productionDate),
       status: 'borrador',
       mode: 'manual',
       manualSheet: {
         productionDate: input.productionDate,
+        productName: String(input.productName || '').trim() || undefined,
+        expirationDate: String(input.expirationDate || '').trim() || undefined,
         sourceLotStructureId: input.lotStructureId,
         sourceLotNumber: input.sourceLotNumber || input.lotNumber,
         ingredientMaterialIds: input.ingredientMaterialIds,
@@ -4535,6 +4566,8 @@ export class ErpDatabase {
     input: {
       lotNumber: string;
       productionDate: string;
+      productName?: string;
+      expirationDate?: string;
       ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
       marmitas: ProductionMarmitaSheetRow[];
       packaging: {
@@ -4565,7 +4598,9 @@ export class ErpDatabase {
         `La estructura del lote ${structure.lotNumber} ya está vinculada a la orden ${structure.linkedOrderNumber || 'correspondiente'}. Anúlela antes de volver a cargarla.`
       );
     }
-    if (structure.lotNumber !== input.lotNumber) {
+    if (
+      !lotNumberEquals(input.lotNumber, structure.lotNumber, structure.productionDate)
+    ) {
       throw new Error(
         `El lote indicado (${input.lotNumber}) no coincide con la estructura seleccionada (${structure.lotNumber}).`
       );
@@ -4577,6 +4612,8 @@ export class ErpDatabase {
       ...input,
       lotNumber: structure.lotNumber,
       productionDate: structure.productionDate,
+      productName: structure.productName,
+      expirationDate: structure.expirationDate,
       ingredientMaterialIds: structure.ingredientMaterialIds,
       marmitas: structure.marmitas,
       packaging: structure.packaging,

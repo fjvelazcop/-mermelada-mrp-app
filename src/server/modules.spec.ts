@@ -479,9 +479,14 @@ describe('manual production sheet (physical Lote 72 format)', () => {
       presentationUnits: [{ presentationId: 'g5', units: 3 }],
     });
 
-  const structurePayload = (lotNumber: string) => ({
+  const structurePayload = (
+    lotNumber: string,
+    overrides: Record<string, unknown> = {}
+  ) => ({
     lotNumber,
     productionDate: '2026-11-28',
+    productName: 'GUAYABA',
+    expirationDate: '2027-11-25',
     marmitas: [1, 2, 3, 4, 5, 6].map((n) => structureRow(n)),
     packaging: {
       presentationKg: 5,
@@ -500,6 +505,7 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     },
     commitmentReference: 'Lote 92 / estructura base',
     operatorNotes: 'Estructura definida en el Paso 1',
+    ...overrides,
   });
 
   it('rechaza registrar producción sin estructura previa', async () => {
@@ -557,7 +563,7 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     expect(response.status).toBe(201);
     expect(body['productionDate']).toBe('2026-11-28');
     const sheet = body['manualSheet'] as JsonBody;
-    expect(sheet['sourceLotNumber']).toBe('Lote 92');
+    expect(sheet['sourceLotNumber']).toBe('DM26000092');
     expect(sheet['sourceLotStructureId']).toBe(structureId);
     expect((sheet['marmitas'] as JsonBody[])[0]['obtainedUnits']).toBe(3);
     expect((sheet['marmitas'] as JsonBody[])[0]['totalKg']).toBe(60);
@@ -575,6 +581,48 @@ describe('manual production sheet (physical Lote 72 format)', () => {
       .body as unknown[];
     expect(afterSheetStock).toEqual(beforeStock);
     expect(afterSheetEntries).toEqual(beforeEntries);
+  });
+
+  it('normaliza el correlativo a DM26 + 6 dígitos y hereda EXP y producto', async () => {
+    const created = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('98')
+    );
+    expect(created.response.status).toBe(201);
+    expect(created.body['lotNumber']).toBe('DM26000098');
+    expect(created.body['productName']).toBe('GUAYABA');
+    expect(created.body['expirationDate']).toBe('2027-11-25');
+
+    const structureId = String(created.body['id']);
+    const order = await request('/api/production-orders/manual/sheet', 'POST', {
+      ...structurePayload('DM26000098'),
+      lotStructureId: structureId,
+      processImmediately: false,
+    });
+    expect(order.response.status).toBe(201);
+    expect(order.body['lotNumber']).toBe('DM26000098');
+    expect(order.body['flavor']).toBe('GUAYABA');
+    const sheet = order.body['manualSheet'] as JsonBody;
+    expect(sheet['sourceLotNumber']).toBe('DM26000098');
+    expect(sheet['productName']).toBe('GUAYABA');
+    expect(sheet['expirationDate']).toBe('2027-11-25');
+
+    const duplicate = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('DM26000098')
+    );
+    expect(duplicate.response.status).toBe(400);
+  });
+
+  it('rechaza una fecha EXP anterior a la producción', async () => {
+    const { response } = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('98-exp', {expirationDate: '2026-01-01'})
+    );
+    expect(response.status).toBe(400);
   });
 
   it('rechaza un lote que no coincide con la estructura seleccionada', async () => {

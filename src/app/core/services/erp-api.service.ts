@@ -1712,9 +1712,19 @@ export class ErpApiService {
     }
   }
 
+  public async refreshLotStructures(): Promise<ProductionLotStructure[]> {
+    const list = await firstValueFrom(
+      this.http.get<ProductionLotStructure[]>('/api/production-lot-structures')
+    ).catch(() => [] as ProductionLotStructure[]);
+    this.lotStructures.set(list);
+    return list;
+  }
+
   public async createLotStructure(data: {
     lotNumber: string;
     productionDate: string;
+    productName?: string;
+    expirationDate?: string;
     ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
     marmitas: ProductionMarmitaSheetRow[];
     packaging: {
@@ -1778,6 +1788,8 @@ export class ErpApiService {
     lotStructureId: string;
     lotNumber: string;
     productionDate: string;
+    productName?: string;
+    expirationDate?: string;
     ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
     marmitas: ProductionMarmitaSheetRow[];
     packaging: {

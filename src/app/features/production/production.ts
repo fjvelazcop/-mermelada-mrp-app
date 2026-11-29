@@ -21,6 +21,11 @@ import {
   type ManualSheetIngredientKey,
   type ManualSheetIngredientMaterialIds,
 } from '../../core/utils/manual-sheet-ingredients';
+import {
+  isCanonicalLotNumber,
+  normalizeLotNumber,
+  suggestNextLotNumber,
+} from '../../core/utils/lot-number.utils';
 import {VeCurrencyPipe, formatVeNumber} from '../../core/pipes/ve-currency.pipe';
 import {exportToCsv, exportToExcel, exportToPdf} from '../../core/utils/export.utils';
 import {
@@ -69,6 +74,13 @@ export class ProductionComponent {
       .sort((a, b) => a.lotNumber.localeCompare(b.lotNumber, 'es', {numeric: true}))
   );
   public selectedLotStructureId = signal<string>('');
+  /** Todas las estructuras, incluidas las vinculadas, para el desplegable del Paso 2. */
+  public visibleLotStructures = computed(() =>
+    [...this.api.lotStructures()].sort((a, b) =>
+      a.lotNumber.localeCompare(b.lotNumber, 'es', {numeric: true})
+    )
+  );
+  public lotSuggestion = signal<string>('');
   public selectedLotStructure = computed<ProductionLotStructure | null>(() => {
     const id = this.selectedLotStructureId();
     return this.api.lotStructures().find((entry) => entry.id === id) || null;
@@ -128,6 +140,8 @@ export class ProductionComponent {
       new Date().toISOString().slice(0, 10),
       { nonNullable: true, validators: [Validators.required] }
     ),
+    productName: new FormControl<string>('', { nonNullable: true }),
+    expirationDate: new FormControl<string>('', { nonNullable: true }),
     commitmentReference: new FormControl<string>('', { nonNullable: true }),
     ingredientMaterialIds: new FormGroup({
       starchKg: new FormControl<string>('', { nonNullable: true }),
@@ -972,7 +986,7 @@ export class ProductionComponent {
 
   public openCreateOrderModal(presetRecipeId?: string, presetSalesOrderId?: string) {
     const firstRec = this.recipes()[0]?.id || '';
-    const autoLot = 'L-GUAY-' + new Date().toISOString().slice(2, 4) + (new Date().getMonth() + 1).toString().padStart(2, '0') + '-' + Math.floor(Math.random() * 80 + 10);
+    const autoLot = this.autoManualLot();
     this.newOrderForm.patchValue({
       recipeId: presetRecipeId || firstRec,
       batchCount: 1,
@@ -1464,12 +1478,16 @@ export class ProductionComponent {
       this.sheetMarmitas.push(group);
     }
 
+    const productionDate =
+      structure?.productionDate || new Date().toISOString().slice(0, 10);
+    const suggestedLot = this.autoManualLot(productionDate);
     this.manualSheetForm.patchValue(
       {
-        lotNumber: structure?.lotNumber || this.autoManualLot(),
+        lotNumber: structure?.lotNumber || suggestedLot,
         lotStructureId: structure?.id || '',
-        productionDate:
-          structure?.productionDate || new Date().toISOString().slice(0, 10),
+        productionDate,
+        productName: structure?.productName || this.defaultProductName(),
+        expirationDate: structure?.expirationDate || '',
         commitmentReference: structure?.commitmentReference || '',
         ingredientMaterialIds: {
           starchKg: structure?.ingredientMaterialIds?.starchKg || '',
@@ -1488,13 +1506,14 @@ export class ProductionComponent {
       },
       { emitEvent: false }
     );
+    this.lotSuggestion.set(suggestedLot);
     this.selectedLotStructureId.set(structure?.id || '');
     this.syncPresentationUnits();
     this.syncLegacyPackaging();
     this.sheetRevision.update((value) => value + 1);
   }
 
-  public openNewManualSheetOrder() {
+  public async openNewManualSheetOrder() {
     if (!this.canCreateManualSheet()) {
       this.api.showToast(
         'Solo el Administrador, el Master o el Supervisor de Planta puede crear planillas manuales.',
@@ -1502,6 +1521,7 @@ export class ProductionComponent {
       );
       return;
     }
+    await this.api.refreshLotStructures();
     this.manualSheetMode.set('produccion');
     this.editingLotStructureId.set(null);
     this.resetManualSheetForm();
@@ -1509,7 +1529,7 @@ export class ProductionComponent {
   }
 
   /** Paso 1: crear o editar la estructura base de un lote. */
-  public openNewLotStructure() {
+  public async openNewLotStructure() {
     if (!this.canCreateManualSheet()) {
       this.api.showToast(
         'Solo el Administrador, el Master o el Supervisor de Planta puede definir estructuras de lote.',
@@ -1517,23 +1537,34 @@ export class ProductionComponent {
       );
       return;
     }
+    await this.api.refreshLotStructures();
     this.manualSheetMode.set('estructura');
     this.editingLotStructureId.set(null);
     this.resetManualSheetForm();
     this.isManualSheetModalOpen.set(true);
   }
 
-  public openEditLotStructure(structure: ProductionLotStructure) {
-    if (!this.canCreateManualSheet() || structure.status === 'vinculada') {
+  public async openEditLotStructure(structure: ProductionLotStructure) {
+    if (!this.canCreateManualSheet()) {
       this.api.showToast(
         'Solo se pueden editar estructuras activas con permiso de carga de planillas.',
         'error'
       );
       return;
     }
+    await this.api.refreshLotStructures();
+    const current =
+      this.api.lotStructures().find((entry) => entry.id === structure.id) || structure;
+    if (current.status === 'vinculada') {
+      this.api.showToast(
+        'Esa estructura ya está vinculada a una producción; anule la orden antes de editarla.',
+        'error'
+      );
+      return;
+    }
     this.manualSheetMode.set('estructura');
-    this.editingLotStructureId.set(structure.id);
-    this.resetManualSheetForm(structure);
+    this.editingLotStructureId.set(current.id);
+    this.resetManualSheetForm(current);
     this.isManualSheetModalOpen.set(true);
   }
 
@@ -1552,6 +1583,31 @@ export class ProductionComponent {
     });
     this.resetManualSheetForm(structure);
     this.api.showToast(`Datos heredados de la estructura del lote ${structure.lotNumber}.`);
+  }
+
+  /** Normaliza el lote capturado en Paso 1 usando el año de la fecha de producción. */
+  public normalizeSheetLotNumber() {
+    const control = this.manualSheetForm.controls.lotNumber;
+    const normalized = normalizeLotNumber(
+      control.value,
+      this.manualSheetForm.controls.productionDate.value
+    );
+    control.setValue(normalized, {emitEvent: false});
+  }
+
+  /** Recalcula la sugerencia cuando cambia la fecha base del lote. */
+  public onSheetProductionDateChange(date: string) {
+    const control = this.manualSheetForm.controls.lotNumber;
+    const previous = this.lotSuggestion();
+    const current = String(control.value || '').trim();
+    this.manualSheetForm.controls.productionDate.setValue(date, {emitEvent: false});
+    const suggestion = this.autoManualLot(date);
+    this.lotSuggestion.set(suggestion);
+    if (!current || current === previous || /^\d{1,6}$/.test(current)) {
+      control.setValue(suggestion, {emitEvent: false});
+    } else {
+      control.setValue(normalizeLotNumber(current, date), {emitEvent: false});
+    }
   }
 
   public closeManualSheetModal() {
@@ -1603,8 +1659,10 @@ export class ProductionComponent {
       acidG: value.ingredientMaterialIds.acidG || undefined,
     };
     const sheetPayload: Parameters<ErpApiService['createLotStructure']>[0] = {
-      lotNumber: value.lotNumber.trim(),
+      lotNumber: normalizeLotNumber(value.lotNumber, value.productionDate),
       productionDate: value.productionDate,
+      productName: value.productName.trim() || undefined,
+      expirationDate: value.expirationDate.trim() || undefined,
       ingredientMaterialIds: selectedIngredients,
       marmitas: value.marmitas.map((row) => ({
         ...row,
@@ -1638,12 +1696,17 @@ export class ProductionComponent {
     try {
       if (this.manualSheetMode() === 'estructura') {
         const editingId = this.editingLotStructureId();
-        if (editingId) {
-          await this.api.updateLotStructure(editingId, sheetPayload);
-        } else {
-          await this.api.createLotStructure(sheetPayload);
-        }
-        this.closeManualSheetModal();
+        const saved = editingId
+          ? await this.api.updateLotStructure(editingId, sheetPayload)
+          : await this.api.createLotStructure(sheetPayload);
+        // Paso 1 → Paso 2 sin cerrar: la estructura recién guardada queda
+        // preseleccionada y la planilla se hereda automáticamente.
+        this.manualSheetMode.set('produccion');
+        this.editingLotStructureId.set(null);
+        this.onLotStructureSelected(saved.id);
+        this.api.showToast(
+          `Estructura ${saved.lotNumber} lista. La planilla quedó cargada desde esa estructura.`
+        );
         return;
       }
 
@@ -1655,7 +1718,17 @@ export class ProductionComponent {
         );
         return;
       }
-      if (structure.lotNumber !== sheetPayload.lotNumber) {
+      if (structure.status !== 'activa') {
+        this.api.showToast(
+          `La estructura ${structure.lotNumber} ya está vinculada a la orden ${structure.linkedOrderNumber || 'correspondiente'}. Anule esa orden para volver a usarla.`,
+          'error'
+        );
+        return;
+      }
+      if (
+        !isCanonicalLotNumber(structure.lotNumber) ||
+        normalizeLotNumber(structure.lotNumber) !== sheetPayload.lotNumber
+      ) {
         this.api.showToast(
           `El lote indicado (${sheetPayload.lotNumber}) no coincide con la estructura seleccionada (${structure.lotNumber}).`,
           'error'
@@ -1732,15 +1805,15 @@ export class ProductionComponent {
     this.manualFormulas.removeAt(index);
   }
 
-  private autoManualLot(): string {
-    const now = new Date();
-    return (
-      'L-MAN-' +
-      now.toISOString().slice(2, 4) +
-      String(now.getMonth() + 1).padStart(2, '0') +
-      '-' +
-      Math.floor(Math.random() * 80 + 10)
+  private autoManualLot(productionDate = new Date().toISOString().slice(0, 10)): string {
+    return suggestNextLotNumber(
+      [...this.api.lotStructures(), ...this.api.productionOrders()],
+      productionDate
     );
+  }
+
+  private defaultProductName(): string {
+    return this.recipes()[0]?.flavor?.trim() || 'Guayaba Criolla';
   }
 
   public openNewManualOrder() {

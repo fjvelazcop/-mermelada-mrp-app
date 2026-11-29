@@ -117,7 +117,7 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
       {
         title: 'Qué puedes hacer',
         bullets: [
-          'Definir primero la estructura de un lote: fecha, insumos, seis marmitas, kilos, unidades, presentaciones y notas.',
+          'Definir primero la estructura de un lote: lote canónico DM + año + 6 dígitos, fecha, EXP, producto/sabor, insumos, seis marmitas, kilos, unidades, presentaciones y notas.',
           'Cargar después la producción seleccionando ese mismo lote; la planilla se hereda completa sin reingresarla.',
           'Crear y ejecutar órdenes de producción con rendimiento configurable.',
           'Registrar planillas manuales sin procesar inventario cuando corresponda.',
@@ -126,8 +126,9 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
       {
         title: 'Flujo recomendado',
         bullets: [
-          'Paso 1 · Crear estructura de lote: capture la planilla completa; no descuenta inventario, crea movimientos ni asientos.',
+          'Paso 1 · Crear estructura de lote: capture la planilla completa; al guardar se abre automáticamente el Paso 2 con ese lote preseleccionado.',
           'Paso 2 · Cargar planilla: seleccione el lote estructurado; el servidor toma esa estructura como fuente de verdad.',
+          'El lote `DM26000098` se obtiene de `DM` + año de la fecha de producción + correlativo de 6 dígitos; puede digitar solo `98`.',
           'Paso 3 · Guardar: según su rol, la orden queda en preaprobación o procesa el descuento autorizado.',
           'Consulte el detalle de la orden para ver insumos consumidos y el lote de origen.',
         ],
@@ -135,7 +136,8 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
       {
         title: 'Puntos de atención',
         bullets: [
-          'No se puede cargar producción sin una estructura activa previa; un lote ya vinculado debe anularse para volver a usarse.',
+          'No se puede cargar producción sin una estructura activa previa; las estructuras vinculadas se muestran deshabilitadas y deben anularse para volver a usarse.',
+          'EXP y producto/sabor se heredan a la orden; si falta EXP se muestra `pendiente`, nunca una fecha inventada.',
           'Los supervisores de planta tienen permisos reducidos sobre precios.',
           'La cantidad capturada manda sobre la sugerencia por kilos; al cambiar presentación o peso se conservan kilos y unidades capturados.',
           CLOSURE_13_NOTE,

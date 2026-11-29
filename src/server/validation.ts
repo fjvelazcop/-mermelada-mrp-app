@@ -349,6 +349,10 @@ export const manualProductionSheetRowSchema = z.object({
 const manualProductionSheetOrderBase = z.object({
   lotNumber: z.string().trim().min(1).max(80),
   productionDate: dateLike,
+  // Etiqueta del envase: producto/sabor y fecha EXP. Se normalizan en la capa
+  // de negocio; aquí solo se acota su longitud y formato básico.
+  productName: z.string().trim().max(120).optional(),
+  expirationDate: dateLike.optional(),
   ingredientMaterialIds: sheetIngredientMaterialIdsSchema,
   marmitas: z.array(manualProductionSheetRowSchema).length(6),
   packaging: z.object({

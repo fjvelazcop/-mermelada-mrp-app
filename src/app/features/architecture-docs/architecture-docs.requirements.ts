@@ -168,9 +168,9 @@ export const FUNCTIONAL_REQUIREMENTS: FunctionalRequirement[] = [
     id: 'RF-20',
     module: 'Producción · Estructura de lote y planilla heredada',
     description:
-      'El lote se crea primero como entidad independiente con `lotNumber` único, fecha, insumos, seis marmitas, presentaciones, kilos, unidades y notas. Al registrar la producción se selecciona esa estructura y la planilla se alimenta desde ella sin reingreso.',
+      'El lote se crea primero como entidad independiente con `lotNumber` único en formato `DM` + año de la fecha de producción + correlativo de 6 dígitos, fecha, `EXP`, producto/sabor, insumos, seis marmitas, presentaciones, kilos, unidades y notas. Al registrar la producción se selecciona esa estructura y la planilla se alimenta desde ella sin reingreso.',
     acceptance:
-      '`POST /api/production-lot-structures` crea la estructura sin descontar inventario, crear movimientos ni asientos. `POST /api/production-orders/manual/sheet` exige `lotStructureId`, rechaza lotes distintos o estructuras ya vinculadas, guarda `sourceLotStructureId`/`sourceLotNumber` y marca la estructura como `vinculada`. Anular o eliminar la orden la devuelve a `activa`.',
+      '`POST /api/production-lot-structures` normaliza `98` a `DM26000098`, valida `EXP` no anterior a la fecha y crea la estructura sin descontar inventario, crear movimientos ni asientos; al guardar, la UI pasa al Paso 2 con esa estructura preseleccionada. `POST /api/production-orders/manual/sheet` exige `lotStructureId`, rechaza lotes distintos o estructuras ya vinculadas, guarda `sourceLotStructureId`/`sourceLotNumber`, hereda producto y `EXP`, y marca la estructura como `vinculada`. Anular o eliminar la orden la devuelve a `activa`.',
   },
 ];
 

@@ -34,6 +34,16 @@ describe('Contenido de ayuda por módulo', () => {
     expect(text).toContain('costing.canExport');
   });
 
+  it('documenta el formato DM del lote, EXP/producto y la disponibilidad del Paso 2', () => {
+    const text = JSON.stringify(MODULE_HELP.production);
+    expect(text).toContain('DM26000098');
+    expect(text).toContain('correlativo de 6 dígitos');
+    expect(text).toContain('EXP');
+    expect(text).toContain('producto/sabor');
+    expect(text).toContain('se abre automáticamente el Paso 2');
+    expect(text).toContain('deshabilitadas');
+  });
+
   it('documenta la carga de histórico ISLR y los soportes #13 sin activar módulos', () => {
     const text = JSON.stringify(MODULE_HELP.fiscal_reference_values);
     expect(text).toContain('ISLR');

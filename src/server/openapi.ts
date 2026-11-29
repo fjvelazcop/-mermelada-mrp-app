@@ -2467,8 +2467,20 @@ const schemas: Record<string, JsonObject> = {
     type: 'object',
     required: ['lotNumber', 'productionDate', 'marmitas', 'packaging'],
     properties: {
-      lotNumber: string,
+      lotNumber: {
+        type: 'string',
+        description:
+          'Código canónico `DM` + año de la fecha de producción + correlativo de 6 dígitos. Acepta solo el correlativo (por ejemplo `98`) o un código ya formateado.',
+      },
       productionDate: date,
+      productName: {
+        type: 'string',
+        description: 'Producto/sabor de la etiqueta, por ejemplo `GUAYABA`.',
+      },
+      expirationDate: {
+        type: 'string',
+        description: 'Fecha `EXP` de la etiqueta en formato AAAA-MM-DD.',
+      },
       marmitas: {
         type: 'array',
         minItems: 6,
@@ -2497,6 +2509,8 @@ const schemas: Record<string, JsonObject> = {
       id: string,
       lotNumber: string,
       productionDate: date,
+      productName: string,
+      expirationDate: date,
       status: { type: 'string', enum: ['activa', 'vinculada'] },
       linkedOrderId: string,
       linkedOrderNumber: string,
@@ -2522,6 +2536,8 @@ const schemas: Record<string, JsonObject> = {
       },
       lotNumber: string,
       productionDate: date,
+      productName: string,
+      expirationDate: date,
       marmitas: {
         type: 'array',
         description: 'Exactamente seis marmitas (Marmita 1 a Marmita 6).',

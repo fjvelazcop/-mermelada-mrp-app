@@ -125,16 +125,21 @@ Master y el Supervisor de Planta pueden registrarla desde *Producción → Órde
 Manuales de Producción*. Solo el Administrador y el Master pueden procesarla,
 anularla o eliminarla. El flujo tiene tres pasos consecutivos:
 
-1. **Paso 1 · Crear estructura de lote.** Pulse **Crear estructura de lote** e
-   indique lote, fecha de producción y referencia de compromiso. Capture aquí la
+1. **Paso 1 · Crear estructura de lote.** Pulse **Paso 1 · Definir el lote** e
+   indique el número de lote, la fecha de producción, el producto/sabor y el
+   vencimiento `EXP`. El lote sigue el formato de la etiqueta: `DM` + año de la
+   fecha de producción + correlativo de seis dígitos; puede escribir solo `98`
+   y el sistema lo convierte en `DM26000098` (para 2026). Al guardar, el sistema
+   pasa automáticamente al Paso 2 con ese lote preseleccionado. Capture aquí la
    planilla completa: seis marmitas, insumos, presentaciones, pesos, kilos,
    unidades y notas. Este paso **no descuenta inventario, crea movimientos ni
    genera asientos**; solo deja definida la estructura del lote.
-2. **Paso 2 · Cargar planilla desde estructura.** Pulse **Cargar planilla** y
-   seleccione el mismo lote en el desplegable *Estructura del lote a cargar*. La
-   planilla se precarga con todos los datos de esa estructura; no vuelva a
-   capturar marmitas, presentaciones ni insumos. Para corregir la estructura,
-   edítela en el Paso 1 y vuelva a cargarla.
+2. **Paso 2 · Cargar planilla desde estructura.** El desplegable *Estructura del
+   lote a cargar* muestra todas las estructuras: las activas se pueden elegir y
+   las vinculadas aparecen deshabilitadas con el número de orden. Al seleccionar
+   una activa, la planilla se precarga con todos sus datos —incluidos lote,
+   producto y `EXP`—; no vuelva a capturar marmitas, presentaciones ni insumos.
+   Para corregir la estructura, edítela en el Paso 1 y vuelva a cargarla.
 3. En el Paso 1 se completan las seis marmitas fijas con cestas/base, guayaba,
    azúcar, almidón, químico (g), ácido (g), agua/gasoil, hora finalizada y marca
    de reproceso. Justo encima de la tabla puede **discriminar el insumo concreto**
@@ -164,7 +169,7 @@ anularla o eliminarla. El flujo tiene tres pasos consecutivos:
    registra el Supervisor de Planta, queda en borrador para revisión.
 7. Use el icono de ojo junto al número de orden o **Ver detalle** para consultar
    por lote las seis marmitas, los totales, los costos, la regla de valoración
-   aplicada y la estructura de origen. En las órdenes automáticas, el mismo icono
+   aplicada, el producto, el `EXP` y la estructura de origen. En las órdenes automáticas, el mismo icono
    abre el detalle de ejecución con fórmulas, materiales consumidos y costos del
    lote.
 

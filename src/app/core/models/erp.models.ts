@@ -488,6 +488,9 @@ interface ProductionManualSheet {
   /** Estructura de lote que alimentó esta planilla (Paso 1 → Paso 2). */
   sourceLotStructureId?: string;
   sourceLotNumber?: string;
+  /** Datos de la etiqueta del envase heredados de la estructura. */
+  productName?: string;
+  expirationDate?: string;
 }
 
 /**
@@ -500,6 +503,10 @@ export interface ProductionLotStructure {
   id: string;
   lotNumber: string;
   productionDate: string;
+  /** Producto/sabor que aparece en la etiqueta, por ejemplo GUAYABA. */
+  productName?: string;
+  /** Fecha `EXP` de la etiqueta (AAAA-MM-DD). */
+  expirationDate?: string;
   commitmentReference?: string;
   operatorNotes?: string;
   ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
@@ -1479,6 +1486,8 @@ export interface AuditLogDetails {
   remainingUsd?: number;
   collectionCount?: number;
   lotNumber?: string;
+  productName?: string;
+  expirationDate?: string;
   marmitas?: number;
   presentations?: number;
   sourceLotStructureId?: string;
