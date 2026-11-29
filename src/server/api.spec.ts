@@ -369,7 +369,7 @@ describe('read-only endpoints', () => {
     expect(body.companyName).toBeTruthy();
   });
 
-  it('GET /api/accounting/books generates a provisional book', async () => {
+  it('GET /api/accounting/books generates an operative book', async () => {
     const { response, body } = await jsonRequest(
       '/api/accounting/books?type=diario&year=2026&month=11',
       'GET'
@@ -378,6 +378,8 @@ describe('read-only endpoints', () => {
     expect(body['type']).toBe('diario');
     expect(body['periodKey']).toBe('2026-11');
     expect(Array.isArray(body['rows'])).toBe(true);
+    expect((body['notes'] as unknown[]).join(' ')).toContain('LIBRO OPERATIVO');
+    expect((body['notes'] as unknown[]).join(' ')).not.toContain('BORRADOR');
     expect((body['metadata'] as Record<string, unknown>)['provisional']).toBe(true);
   });
 
@@ -1135,6 +1137,14 @@ describe('mutating endpoints', () => {
     expect(invoice!.invoiceNumber).toBe(settings.nextInvoiceNumber);
     expect(invoice!.controlNumber).toBe(settings.nextControlNumber);
     expect(invoice!.status).toBe('emitida');
+    const entriesAfterInvoice = (await (
+      await fetch(`${baseUrl}/api/accounting/entries`)
+    ).json()) as {sourceType: string; sourceId: string; status: string}[];
+    expect(
+      entriesAfterInvoice.find(
+        (item) => item.sourceType === 'venta' && item.sourceId === invoice!.id
+      )?.status
+    ).toBe('borrador');
     expect(invoice!.customerSnapshot.taxId).toBe(customer.taxId);
     expect(invoice!.saleCondition).toBe(order.body['saleCondition']);
     expect(invoice!.creditDays).toBe(order.body['creditDays'] ?? 30);
@@ -1699,6 +1709,14 @@ describe('mutating endpoints', () => {
         )
         .get('gastos', actionType, `%${expenseId}%`) as {count: number}).count;
     expect(auditCount('gasto_registrado')).toBeGreaterThan(0);
+    const entriesAfterExpense = (await (
+      await fetch(`${baseUrl}/api/accounting/entries`)
+    ).json()) as {sourceType: string; sourceId: string; status: string}[];
+    expect(
+      entriesAfterExpense.find(
+        (item) => item.sourceType === 'gasto' && item.sourceId === expenseId
+      )?.status
+    ).toBe('borrador');
 
     const toggled = await jsonRequest(
       `/api/expenses/${expenseId}/fiscal-eligibility`,
@@ -2175,11 +2193,25 @@ describe('mutating endpoints', () => {
       paymentMethod: 'transferencia_bancaria',
       reference: 'CXP-REF-001',
       amountUsd: 40,
+      paidAt: '2026-11-05',
     });
     expect(partial.response.status).toBe(201);
-    expect(partial.body['payment']).toMatchObject({amountUsd: 40, bankCode: '0108'});
+    expect(partial.body['payment']).toMatchObject({
+      amountUsd: 40,
+      bankCode: '0108',
+      paidAt: '2026-11-05T00:00:00.000Z',
+    });
     expect((partial.body['payable'] as {status: string}).status).toBe('parcial');
     expect(partial.body['expense']).toBeUndefined();
+    const paymentId = (partial.body['payment'] as {id: string}).id;
+    const entriesAfterPayment = (await (
+      await fetch(`${baseUrl}/api/accounting/entries`)
+    ).json()) as {sourceType: string; sourceId: string; status: string; date: string}[];
+    const paymentEntry = entriesAfterPayment.find(
+      (item) => item.sourceType === 'pago_cxp' && item.sourceId === paymentId
+    );
+    expect(paymentEntry?.status).toBe('borrador');
+    expect(paymentEntry?.date.slice(0, 10)).toBe('2026-11-05');
 
     const duplicate = await jsonRequest(`/api/payables/${payableId}/payments`, 'POST', {
       bankCode: '0108',
@@ -2313,7 +2345,7 @@ describe('mutating endpoints', () => {
         entry.sourceType === 'inventario' &&
         entry.sourceId === creditPurchase.body['movement']['id']
     );
-    expect(movementEntry?.status).toBe('confirmado');
+    expect(movementEntry?.status).toBe('borrador');
     expect(movementEntry?.lines.map((line) => line.accountCode)).toEqual(['1.03.01', '2.01.01']);
 
     const payables = (await (
@@ -3020,5 +3052,84 @@ describe('Fase 0 — valores fiscales de referencia y parámetros de libros (HTT
       body: JSON.stringify(updated.body),
     });
     expect(operatorWrite.status).toBe(403);
+  });
+});
+
+describe('aprobación explícita de asientos por HTTP', () => {
+  const entryPayload = (description: string) => ({
+    date: '2026-11-21',
+    description,
+    lines: [
+      {accountCode: '1.01.02', debit: 25},
+      {accountCode: '4.01.01', credit: 25},
+    ],
+  });
+
+  it('rechaza crear asientos confirmados y toda creación queda en borrador', async () => {
+    const denied = await jsonRequest('/api/accounting/entries', 'POST', {
+      ...entryPayload('Asiento confirmado por API'),
+      status: 'confirmado',
+    });
+    expect(denied.response.status).toBe(422);
+
+    const created = await jsonRequest(
+      '/api/accounting/entries',
+      'POST',
+      entryPayload('Asiento propuesto por API')
+    );
+    expect(created.response.status).toBe(201);
+    expect(created.body['status']).toBe('borrador');
+    expect(created.body['confirmedAt']).toBeFalsy();
+  });
+
+  it('solo aprueba desde /confirm con rol admin/master', async () => {
+    const created = await jsonRequest(
+      '/api/accounting/entries',
+      'POST',
+      entryPayload(`Aprobación HTTP ${Date.now()}`)
+    );
+    expect(created.response.status).toBe(201);
+    const id = created.body['id'] as string;
+
+    const operator = await fetch(`${baseUrl}/api/accounting/entries/${id}/confirm`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-demo-role': 'operator'},
+      body: '{}',
+    });
+    expect(operator.status).toBe(403);
+    const stillDraft = (await (
+      await fetch(`${baseUrl}/api/accounting/entries`)
+    ).json()) as {id: string; status: string}[];
+    expect(stillDraft.find((item) => item.id === id)?.status).toBe('borrador');
+
+    const approved = await jsonRequest(`/api/accounting/entries/${id}/confirm`, 'POST', {});
+    expect(approved.response.status).toBe(200);
+    expect(approved.body['status']).toBe('confirmado');
+    expect(approved.body['confirmedAt']).toBeTruthy();
+  });
+
+  it('no publica borradores en el Diario hasta su aprobación', async () => {
+    const description = `Diario sin publicar ${Date.now()}`;
+    const created = await jsonRequest('/api/accounting/entries', 'POST', entryPayload(description));
+    expect(created.response.status).toBe(201);
+
+    const draftBook = await jsonRequest(
+      '/api/accounting/books?type=diario&year=2026&month=11',
+      'GET'
+    );
+    expect(JSON.stringify(draftBook.body['rows'])).not.toContain(description);
+
+    const approved = await jsonRequest(
+      `/api/accounting/entries/${created.body['id'] as string}/confirm`,
+      'POST',
+      {}
+    );
+    expect(approved.response.status).toBe(200);
+
+    const postedBook = await jsonRequest(
+      '/api/accounting/books?type=diario&year=2026&month=11',
+      'GET'
+    );
+    expect(JSON.stringify(postedBook.body['rows'])).toContain(description);
   });
 });

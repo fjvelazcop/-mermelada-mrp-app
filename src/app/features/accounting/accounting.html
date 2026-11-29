@@ -6,8 +6,8 @@
         <h1 class="text-xl sm:text-2xl font-bold text-stone-900">Contabilidad</h1>
       </div>
       <p class="text-sm text-stone-500 mt-1">
-        Plan de cuentas base y asientos de doble entrada; IVA/UT/IGTF validados, resto del cierre #13 en borrador/prueba
-        hasta la ratificación contable.
+        Plan de cuentas base y VEN-NIF, asientos de doble entrada y libros operativos; IVA/UT/IGTF validados y
+        criterios de cierre confirmados, con soportes puntuales de #13 por cargar.
       </p>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -74,7 +74,7 @@
       <span class="text-emerald-800">✓ UT Bs. 43,00 · validado</span>
       <span class="text-emerald-800">✓ IGTF no aplica · validado</span>
       <span class="text-emerald-800">✓ Ordinario / no SPE · adoptado 25/11/2026</span>
-      <span class="text-stone-600">Solo faltan soportes externos; el cierre permanece en borrador/provisional.</span>
+      <span class="text-stone-600">Criterios confirmados; quedan soportes puntuales por cargar en el histórico (#13).</span>
     </div>
   </section>
 
@@ -86,8 +86,8 @@
       </p>
     </div>
     <div class="rounded-xl border border-stone-200 bg-white p-4">
-      <p class="text-xs uppercase tracking-wide text-stone-500">Asientos vigentes</p>
-      <p class="text-2xl font-bold text-stone-900">{{ activeEntries().length }}</p>
+      <p class="text-xs uppercase tracking-wide text-stone-500">Asientos aprobados</p>
+      <p class="text-2xl font-bold text-stone-900">{{ postedEntries().length }}</p>
     </div>
     <div class="rounded-xl border border-stone-200 bg-white p-4">
       <p class="text-xs uppercase tracking-wide text-stone-500">Movimiento contable (USD)</p>
@@ -95,17 +95,17 @@
     </div>
   </div>
 
-  <section class="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3" aria-label="Ficha jurídica en borrador">
+  <section class="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3" aria-label="Ficha jurídica en referencia">
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
       <div>
         <div class="flex items-center gap-2">
           <mat-icon class="text-amber-700">gavel</mat-icon>
-          <h2 class="text-sm font-bold text-stone-900">Ficha jurídica — borrador / referencia (#13)</h2>
+          <h2 class="text-sm font-bold text-stone-900">Ficha jurídica — referencia / datos pendientes (#13)</h2>
         </div>
         <p class="text-[11px] text-stone-600 mt-1">{{ legalEntityDraft.source }}</p>
       </div>
       <span class="shrink-0 self-start rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
-        Borrador
+        Referencia / datos pendientes
       </span>
     </div>
 
@@ -162,7 +162,7 @@
 
     <div>
       <p class="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-        Pendiente de validar con el contador (#13) · {{ legalEntityDraft.pendingValidation.length }}
+        Por documentar con el contador (#13) · {{ legalEntityDraft.pendingValidation.length }}
       </p>
       <ul class="list-disc pl-5 mt-1 space-y-0.5 text-xs text-stone-700">
         @for (item of legalEntityDraft.pendingValidation; track item.id) {
@@ -201,7 +201,7 @@
         <div>
           <div class="flex items-center gap-2">
             <mat-icon class="text-amber-700">edit_document</mat-icon>
-            <h2 class="text-base font-bold text-stone-900">Apertura provisional · Saldos iniciales y datos de apertura</h2>
+            <h2 class="text-base font-bold text-stone-900">Apertura — saldos y fecha de corte</h2>
           </div>
           <p class="text-xs text-stone-700 mt-1">
             Edición progresiva y reversible mientras el contador valida el cierre. Toda línea guarda monto en USD,
@@ -211,14 +211,14 @@
         </div>
         <div class="flex flex-col items-start sm:items-end gap-1">
           <span class="px-2 py-1 rounded-full bg-amber-600 text-white text-[10px] font-bold uppercase">
-            BORRADOR / PRUEBA – PENDIENTE DE VALIDACIÓN (#13)
+            DATOS PENDIENTES #13 · ASIENTO NO AUTORIZADO
           </span>
           <span class="text-[11px] text-amber-900 font-mono">
             Estado: {{ openingDraft().status }} · {{ openingDraft().postingStatus }}
           </span>
           @if (openingDraft().openingEntryId) {
             <span class="text-[10px] text-amber-800">
-              Asiento provisional: {{ openingDraft().openingEntryId }}
+              Asiento propuesto: {{ openingDraft().openingEntryId }}
             </span>
           }
         </div>
@@ -423,8 +423,8 @@
 
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
         <p class="text-[11px] text-amber-800 max-w-2xl">
-          Guardar actualiza el borrador y su asiento provisional, sin confirmarlo, sin tocar libros y sin activar retenciones,
-          facturación digital ni cadena hash.
+          Guardar actualiza la referencia de apertura y su asiento propuesto, sin confirmarlo, sin tocar libros y sin activar
+          retenciones, facturación digital ni cadena hash.
         </p>
         @if (api.hasPermission('accounting', 'canEdit')) {
           <button
@@ -432,14 +432,14 @@
             (click)="saveOpening()"
             class="px-4 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700"
           >
-            Guardar borrador de apertura
+            Guardar referencia de apertura
           </button>
         }
       </div>
     </form>
 
     <section class="rounded-xl border border-stone-200 bg-white p-4 space-y-4">
-      <h3 class="text-sm font-bold text-stone-800">5. Ajustes financieros posteriores y asiento borrador</h3>
+      <h3 class="text-sm font-bold text-stone-800">5. Ajustes financieros posteriores y asiento propuesto</h3>
       <form [formGroup]="openingAdjustmentForm" class="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
         <label class="text-xs text-stone-600">Fecha
           <input type="date" formControlName="date" class="mt-1 w-full px-2 py-1 border border-stone-300 rounded text-sm" />
@@ -518,7 +518,7 @@
 
       <div class="rounded-lg border border-stone-200 overflow-hidden">
         <p class="px-3 py-2 bg-stone-50 text-xs font-semibold text-stone-700">
-          Asiento de apertura proyectado (borrador, sin efecto en libros)
+          Asiento de apertura propuesto (sin efecto en libros)
         </p>
         <div class="overflow-x-auto">
           <table class="min-w-full text-xs">
@@ -559,7 +559,7 @@
           (input)="accountSearch.set($any($event.target).value)"
         />
         <span class="text-xs text-stone-500">
-          Plan provisional: validar códigos y naturaleza con el contador (#13).
+          Plan vigente: códigos y naturaleza en uso; los cambios se registran en el histórico (#13).
         </span>
       </div>
       <div class="overflow-x-auto">
@@ -572,7 +572,7 @@
               <th class="px-4 py-2">Naturaleza</th>
               <th class="px-4 py-2">Nivel</th>
               <th class="px-4 py-2">Estado</th>
-              <th class="px-4 py-2">Saldo provisional (#13)</th>
+              <th class="px-4 py-2">Saldo de referencia (#13)</th>
               <th class="px-4 py-2"></th>
             </tr>
           </thead>
@@ -607,7 +607,7 @@
                       step="0.01"
                       class="w-32 px-2 py-1 border border-amber-300 rounded text-xs"
                       [value]="account.referenceBalanceUsd ?? 0"
-                      [attr.aria-label]="'Saldo provisional de ' + account.code"
+                      [attr.aria-label]="'Saldo de referencia de ' + account.code"
                       (change)="updateAccountBalance(account, $any($event.target).value)"
                     />
                   } @else {
@@ -642,7 +642,7 @@
       </div>
     </div>
     <p class="mt-2 text-[11px] text-amber-800">
-      El saldo provisional es editable y sirve solo como referencia de conciliación (#13):
+      El saldo de referencia es editable y sirve solo como apoyo de conciliación (#13):
       no genera asiento ni modifica los libros. El saldo contable se calcula con asientos confirmados.
     </p>
   }
@@ -704,11 +704,14 @@
           (change)="entryStatusFilter.set($any($event.target).value)"
         >
           <option value="all">Todos los estados</option>
-          <option value="borrador">Borrador</option>
-          <option value="confirmado">Confirmado</option>
+          <option value="borrador">Preaprobación / borrador</option>
+          <option value="confirmado">Aprobado</option>
           <option value="anulado">Anulado</option>
         </select>
       </div>
+      <p class="px-4 py-2 text-xs text-stone-500 border-b border-stone-100">
+        Las operaciones proponen asientos en preaprobación. Solo los aprobados por un rol admin/master suman a saldos, libros y estados financieros.
+      </p>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm">
           <thead class="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
@@ -743,7 +746,7 @@
                     [class.bg-stone-200]="entry.status === 'anulado'"
                     [class.text-stone-600]="entry.status === 'anulado'"
                   >
-                    {{ entry.status }}
+                    {{ entry.status === 'borrador' ? 'Preaprobación / borrador' : entry.status }}
                   </span>
                 </td>
                 <td class="px-4 py-2 font-mono text-[10px] text-stone-500" title="{{ entry.entryHash || '' }}">
@@ -755,7 +758,7 @@
                       class="text-xs text-emerald-700 hover:underline"
                       (click)="$event.stopPropagation(); confirmEntry(entry)"
                     >
-                      Confirmar
+                      Aprobar
                     </button>
                   }
                   @if (entry.status !== 'anulado' && api.hasPermission('accounting', 'canEdit')) {
@@ -771,7 +774,7 @@
             } @empty {
               <tr>
                 <td colspan="8" class="px-4 py-6 text-center text-stone-500">
-                  Aún no hay asientos. Se generan automáticamente desde ventas, cobros, gastos, CxP e inventario.
+                  Aún no hay asientos. Las operaciones proponen asientos en preaprobación; requieren aprobación explícita para sumar a libros y saldos.
                 </td>
               </tr>
             }
@@ -883,7 +886,8 @@
         >
           <p class="font-semibold">
             @if (report.metadata.provisional) {
-              BORRADOR / PRUEBA – PROVISIONAL – PENDIENTE DE VALIDACIÓN CONTABLE (#13). No constituye un libro oficial.
+              LIBRO OPERATIVO — plan de cuentas vigente; no constituye evidencia fiscal digital.
+              Paginación, numeración de libro/página y fecha de corte pendientes de cargar (#13).
             } @else {
               LIBRO DEFINITIVO — PLAN VEN-NIF DE 167 CUENTAS. Firmantes: Contador y socios.
             }
@@ -1006,12 +1010,12 @@
     <div class="rounded-xl border border-amber-200 bg-amber-50 p-6">
       <div class="flex items-center gap-2 text-amber-900">
         <mat-icon>lock</mat-icon>
-        <h2 class="font-semibold">Retenciones pendientes de validación contable</h2>
+        <h2 class="font-semibold">Retenciones sin activar</h2>
       </div>
       <p class="text-sm text-amber-800 mt-2">
-        El módulo de retenciones IVA/ISLR se activará únicamente después de cargar en el issue #13
+        El módulo de retenciones IVA/ISLR permanece desactivado hasta cargar en el histórico #13
         la matriz de obligaciones, alícuotas, consecutivos y responsables aprobada por el contador.
-        Mientras tanto, los asientos automáticos no calculan retenciones y
+        Los asientos automáticos no calculan retenciones y
         <code>fiscalSettings.vatWithholdingEnabled</code> / <code>islrWithholdingEnabled</code>
         permanecen en <strong>false</strong>.
       </p>
@@ -1098,11 +1102,11 @@
           <input formControlName="accountNumber" class="w-full px-3 py-2 border border-stone-300 rounded-lg" />
         </label>
         <label class="text-sm">
-          <span class="block text-stone-600 mb-1">Saldo provisional USD (#13)</span>
+          <span class="block text-stone-600 mb-1">Saldo de referencia USD (#13)</span>
           <input type="number" min="0" step="0.01" formControlName="referenceBalanceUsd" class="w-full px-3 py-2 border border-amber-300 rounded-lg" />
         </label>
         <label class="text-sm sm:col-span-2">
-          <span class="block text-stone-600 mb-1">Nota del saldo provisional</span>
+          <span class="block text-stone-600 mb-1">Nota del saldo de referencia</span>
           <input formControlName="referenceBalanceNote" class="w-full px-3 py-2 border border-stone-300 rounded-lg" placeholder="Conciliación pendiente con el contador" />
         </label>
       </div>

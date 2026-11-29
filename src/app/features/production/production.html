@@ -242,11 +242,19 @@
         @if (canCreateManualSheet()) {
           <button
             type="button"
+            (click)="openNewLotStructure()"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+          >
+            <mat-icon class="text-sm">account_tree</mat-icon>
+            Paso 1 · Crear estructura de lote
+          </button>
+          <button
+            type="button"
             (click)="openNewManualSheetOrder()"
             class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
           >
             <mat-icon class="text-sm">grid_on</mat-icon>
-            Planilla de marmitas
+            Paso 2 · Cargar planilla
           </button>
           @if (isAdminOrMaster()) {
             <button
@@ -262,6 +270,42 @@
       </div>
     </div>
 
+    @if (api.lotStructures().length > 0) {
+      <div class="mb-4 rounded-xl border border-stone-200 bg-stone-50/60 p-3">
+        <div class="flex items-center justify-between gap-3 mb-2">
+          <p class="text-xs font-bold text-stone-700">Estructuras de lote (Paso 1)</p>
+          <span class="text-[11px] text-stone-500">
+            {{ availableLotStructures().length }} disponible(s) para cargar producción
+          </span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          @for (structure of api.lotStructures(); track structure.id) {
+            <div class="inline-flex items-center gap-2 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5">
+              <span class="font-mono text-[11px] font-semibold text-stone-800">{{ structure.lotNumber }}</span>
+              <span
+                class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                [class.bg-emerald-50]="structure.status === 'activa'"
+                [class.text-emerald-700]="structure.status === 'activa'"
+                [class.bg-amber-50]="structure.status === 'vinculada'"
+                [class.text-amber-700]="structure.status === 'vinculada'"
+              >
+                {{ structure.status === 'vinculada' ? 'Vinculada: ' + (structure.linkedOrderNumber || 'orden') : 'Activa' }}
+              </span>
+              @if (canCreateManualSheet() && structure.status === 'activa') {
+                <button
+                  type="button"
+                  (click)="openEditLotStructure(structure)"
+                  class="text-[10px] font-semibold text-amber-700 hover:text-amber-900"
+                >
+                  Editar
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    }
+
     @if (manualOrders().length === 0) {
       <div class="border border-dashed border-stone-300 rounded-xl p-8 text-center">
         <mat-icon class="text-3xl text-stone-300">inventory</mat-icon>
@@ -270,11 +314,19 @@
           <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
+              (click)="openNewLotStructure()"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+            >
+              <mat-icon class="text-sm">account_tree</mat-icon>
+              Paso 1 · Definir el lote
+            </button>
+            <button
+              type="button"
               (click)="openNewManualSheetOrder()"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
             >
               <mat-icon class="text-sm">add</mat-icon>
-              Crear primera planilla de marmitas
+              Paso 2 · Crear planilla
             </button>
             @if (isAdminOrMaster()) {
               <button
@@ -642,11 +694,21 @@
         <div class="flex items-start justify-between gap-3 pb-4 border-b border-stone-100">
           <div>
             <div class="flex items-center gap-2">
-              <mat-icon class="text-amber-700">grid_on</mat-icon>
-              <h3 class="text-lg font-bold text-stone-900">Nueva Planilla Manual de Producción</h3>
+              <mat-icon class="text-amber-700">{{ manualSheetMode() === 'estructura' ? 'account_tree' : 'grid_on' }}</mat-icon>
+              <h3 class="text-lg font-bold text-stone-900">
+                @if (manualSheetMode() === 'estructura') {
+                  {{ editingLotStructureId() ? 'Editar estructura del lote' : 'Paso 1 · Crear estructura del lote' }}
+                } @else {
+                  Paso 2 · Cargar producción desde estructura
+                }
+              </h3>
             </div>
             <p class="text-xs text-stone-500 mt-1">
-              Formato físico de planta (Lote 72). Seis marmitas fijas, insumos, empaques y valoración con las tarifas vigentes.
+              @if (manualSheetMode() === 'estructura') {
+                Define aquí el lote y su planilla completa. No descuenta inventario, crea movimientos ni asientos.
+              } @else {
+                Seleccione el mismo lote definido en el Paso 1: la planilla se alimenta automáticamente de esa estructura.
+              }
             </p>
           </div>
           <button (click)="closeManualSheetModal()" class="text-stone-400 hover:text-stone-700" aria-label="Cerrar">
@@ -655,12 +717,43 @@
         </div>
 
         <form [formGroup]="manualSheetForm" (ngSubmit)="submitManualSheetOrder()" class="space-y-4 pt-4">
+          @if (manualSheetMode() === 'produccion') {
+            <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+              <label class="block text-xs font-bold text-amber-900 mb-1">
+                Estructura del lote a cargar *
+              </label>
+              <select
+                class="w-full bg-white border border-amber-300 rounded-lg px-3 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                [value]="selectedLotStructureId()"
+                (change)="onLotStructureSelected($any($event.target).value)"
+              >
+                <option value="">Seleccione un lote estructurado…</option>
+                @for (structure of availableLotStructures(); track structure.id) {
+                  <option [value]="structure.id">{{ structure.lotNumber }} · {{ structure.productionDate }}</option>
+                }
+              </select>
+              @if (availableLotStructures().length === 0) {
+                <p class="text-[11px] text-rose-700 mt-2">
+                  No hay estructuras disponibles. Cree primero la estructura del lote en el Paso 1.
+                </p>
+              } @else if (selectedLotStructure(); as structure) {
+                <p class="text-[11px] text-emerald-700 mt-2">
+                  Datos heredados de {{ structure.lotNumber }}: {{ structure.marmitas.length }} marmitas,
+                  {{ structure.packaging.presentations?.length || 1 }} presentación(es), fecha {{ structure.productionDate }}.
+                  Para cambiar la estructura, edítela en el Paso 1 y vuelva a cargarla.
+                </p>
+              }
+            </div>
+          }
+
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs font-semibold text-stone-700 mb-1">Número de Lote *</label>
               <input
                 type="text"
                 formControlName="lotNumber"
+                [readonly]="manualSheetMode() === 'produccion'"
+                [class.bg-stone-100]="manualSheetMode() === 'produccion'"
                 class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
               @if (manualSheetForm.controls.lotNumber.touched && manualSheetForm.controls.lotNumber.invalid) {
@@ -811,11 +904,18 @@
                           </span>
                         } @else {
                           <input type="number" min="0" step="0.01" formControlName="obtainedUnits"
-                            title="Se calcula como Kilos totales ÷ peso por envase. Puede editarlo."
+                            title="Unidades realmente envasadas. Tienen prioridad sobre el cálculo por kilos."
                             class="w-20 rounded-md border border-stone-300 bg-white px-2 py-1 text-right font-mono text-xs focus:outline-none focus:ring-1 focus:ring-amber-500" />
                           @if (isObtainedUnitsManual(i + 1)) {
-                            <span class="mt-0.5 block text-center text-[9px] font-semibold uppercase tracking-wide text-amber-700" title="Ajustado manualmente; se recalcula si cambian los kilos o la presentación">manual</span>
+                            <span class="mt-0.5 block text-center text-[9px] font-semibold uppercase tracking-wide text-amber-700" title="Unidades capturadas manualmente; no se sobrescriben al cambiar kilos o rendimiento">manual</span>
                           }
+                          <span class="mt-0.5 block text-center text-[9px] leading-tight text-stone-500"
+                            title="Sugerencia informativa: Kilos totales ÷ peso por envase">
+                            Por kilos {{ unitsFromKilos(i + 1) | number:'1.2-2' }} ud
+                            <button type="button" (click)="recalculateUnitsFromKilos(i + 1)"
+                              class="ml-0.5 rounded border border-stone-300 px-1 text-[9px] font-semibold text-stone-600 hover:bg-stone-100"
+                              title="Reemplazar la captura manual por las unidades calculadas desde kilos totales">usar</button>
+                          </span>
                         }
                       </td>
                       <td class="px-1 py-1.5">
@@ -887,11 +987,12 @@
               <strong>insumos (guayaba, azúcar, almidón, químico g ÷ 1000 y ácido g ÷ 1000) × rendimiento</strong>;
               el agua/gasoil es consumo de proceso y no suma masa. El desglose «¿De dónde sale?» junto a cada
               marmita muestra la cuenta exacta y avisa cuando el peso fue capturado manualmente.
-              <strong class="text-stone-700">Cant. obtenida</strong> es, con varias presentaciones, la suma de las
-              celdas de la matriz (fuente única de verdad para ambas grillas); con una sola presentación se calcula como
-              <strong>Kilos totales ÷ peso por envase</strong>. La <strong>Merma kg</strong> es insumos (sin
-              agua/gasoil) menos kilos totales, mientras que <strong>por asignar/envasar</strong> es kilos totales menos
-              los kilos representados por las unidades capturadas: son conceptos distintos.
+              <strong class="text-stone-700">Cant. obtenida</strong> es la suma de las celdas capturadas en la matriz
+              y manda en ambas grillas. Con una sola presentación, el valor calculado como
+              <strong>Kilos totales ÷ peso por envase</strong> es solo una sugerencia: botón <strong>usar</strong> lo
+              aplica explícitamente. La <strong>Merma kg</strong> es insumos (sin agua/gasoil) menos kilos totales,
+              mientras que <strong>por asignar/envasar</strong> es kilos totales menos los kilos representados por las
+              unidades capturadas: son conceptos distintos.
             </span>
           </p>
 
@@ -983,7 +1084,7 @@
                   <div>
                     <h5 class="text-[11px] font-bold uppercase tracking-wide text-stone-600">Unidades por marmita y presentación</h5>
                     <p class="text-[10px] text-stone-500">
-                      Capture las unidades de cada presentación en cada marmita. El check marca la marmita activa y sincroniza la tabla principal.
+                      Capture las unidades realmente envasadas: son la fuente de verdad y sincronizan la tabla principal. El check marca la marmita activa.
                     </p>
                   </div>
                   <div class="text-right text-[11px] leading-tight">
@@ -1042,6 +1143,9 @@
                           </ng-container>
                           <td class="px-2 py-1.5 text-right align-top">
                             <span class="block font-mono font-semibold text-stone-900">{{ mt.units | number:'1.0-2' }} ud</span>
+                            @if (isObtainedUnitsManual(i + 1)) {
+                              <span class="block text-[9px] font-semibold uppercase tracking-wide text-amber-700">manual</span>
+                            }
                             <span class="block text-[9px]" [class.text-stone-400]="mt.assignedKg === 0 && mt.estimatedKg === 0">
                               {{ mt.assignedKg | number:'1.2-2' }} / {{ mt.estimatedKg | number:'1.2-2' }} kg
                             </span>
@@ -1255,7 +1359,13 @@
               class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <mat-icon class="text-base">save</mat-icon>
-              {{ isSavingManualSheet() ? 'Guardando…' : 'Guardar y descontar inventario' }}
+              @if (isSavingManualSheet()) {
+                Guardando…
+              } @else if (manualSheetMode() === 'estructura') {
+                {{ editingLotStructureId() ? 'Actualizar estructura' : 'Guardar estructura del lote' }}
+              } @else {
+                Guardar planilla desde estructura
+              }
             </button>
           </div>
         </form>
@@ -1472,6 +1582,11 @@
                   <span class="text-[11px] font-mono font-semibold bg-stone-100 text-stone-700 border border-stone-200 px-2 py-0.5 rounded">
                     {{ order.orderNumber }}
                   </span>
+                  @if (sheet.sourceLotNumber) {
+                    <span class="text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded">
+                      Desde estructura {{ sheet.sourceLotNumber }}
+                    </span>
+                  }
                 </div>
                 <p class="text-xs text-stone-500 mt-1">
                   Fecha de producción: {{ sheet.productionDate }} · {{ sheet.marmitas.length }} marmitas · {{ manualStatusLabel(order) }}

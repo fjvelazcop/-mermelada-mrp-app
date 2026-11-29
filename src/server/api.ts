@@ -125,6 +125,7 @@ import {
   manualProductionOrderSchema,
   manualProductionOrderUpdateSchema,
   manualProductionSheetOrderSchema,
+  productionLotStructureSchema,
   notificationRecipientCreateSchema,
   notificationRecipientUpdateSchema,
   passwordResetConfirmSchema,
@@ -858,6 +859,39 @@ export function createApiApp(): express.Express {
     mutation((req, res) => {
       const result = dbInstance.processProductionOrder(routeId(req));
       res.json(result);
+    })
+  );
+
+  // --- PRODUCTION LOT STRUCTURES (PASO 1) ---
+  app.get(
+    '/api/production-lot-structures',
+    query((req, res) => {
+      res.json(dbInstance.getLotStructures());
+    })
+  );
+
+  app.post(
+    '/api/production-lot-structures',
+    requireRole('admin', 'master', 'supervisor_planta'),
+    validateBody(productionLotStructureSchema),
+    mutation((req, res) => {
+      const created = dbInstance.createLotStructure(req.body, auditActor(req));
+      res.status(201).json(created);
+    })
+  );
+
+  app.put(
+    '/api/production-lot-structures/:id',
+    requireRole('admin', 'master', 'supervisor_planta'),
+    validateParams(idParamsSchema),
+    validateBody(productionLotStructureSchema),
+    mutation((req, res) => {
+      const updated = dbInstance.updateLotStructure(
+        routeId(req),
+        req.body as Parameters<typeof dbInstance.updateLotStructure>[1],
+        auditActor(req)
+      );
+      res.json(updated);
     })
   );
 

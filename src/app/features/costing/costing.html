@@ -60,6 +60,45 @@
         </button>
       </div>
 
+      <!-- Guardado local explícito (sin APIs ni asientos) -->
+      <div class="inline-flex items-center gap-1.5">
+        <span
+          class="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-lg border"
+          [class.bg-amber-50]="hasUnsavedChanges()"
+          [class.text-amber-800]="hasUnsavedChanges()"
+          [class.border-amber-200]="hasUnsavedChanges()"
+          [class.bg-emerald-50]="!hasUnsavedChanges()"
+          [class.text-emerald-800]="!hasUnsavedChanges()"
+          [class.border-emerald-200]="!hasUnsavedChanges()"
+          title="El guardado conserva la estructura en este navegador"
+        >
+          <mat-icon class="text-xs">{{ hasUnsavedChanges() ? 'edit_note' : 'check_circle' }}</mat-icon>
+          <span class="hidden sm:inline">{{ hasUnsavedChanges() ? 'Cambios sin guardar' : savedAtLabel() }}</span>
+        </span>
+
+        <button
+          type="button"
+          (click)="saveCostingStructure()"
+          [disabled]="!hasUnsavedChanges() || !canSaveCosting()"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg transition-colors min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
+          title="Guardar la estructura de costos en este navegador"
+        >
+          <mat-icon class="text-xs">save</mat-icon>
+          <span>Guardar cambios</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="discardCostingChanges()"
+          [disabled]="!hasUnsavedChanges()"
+          class="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 border border-stone-200 rounded-lg transition-colors min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
+          title="Volver al último estado guardado"
+        >
+          <mat-icon class="text-xs">undo</mat-icon>
+          <span class="hidden md:inline">Descartar</span>
+        </button>
+      </div>
+
       <!-- Export Toolbar with Excel, CSV, PDF, Print, and Email (Guarded by RBAC canExport) -->
       @if (api.hasPermission('costing', 'canExport')) {
         <div class="inline-flex items-center gap-1 bg-white border border-stone-200 rounded-lg p-0.5 shadow-xs">
@@ -124,7 +163,7 @@
     >
       <mat-icon class="text-xs">price_check</mat-icon>
       <span>1. Precios & Resumen Final</span>
-      <span class="text-[10px] px-1 rounded" [class.bg-amber-600]="activeTab() === 'summary'" [class.text-white]="activeTab() === 'summary'" [class.bg-stone-200]="activeTab() !== 'summary'">Cuñete $32.55</span>
+      <span class="text-[10px] px-1 rounded" [class.bg-amber-600]="activeTab() === 'summary'" [class.text-white]="activeTab() === 'summary'" [class.bg-stone-200]="activeTab() !== 'summary'">Cuñete {{ cuneteFinalCost() | veCurrency:'$':2 }}</span>
     </button>
 
     <button
@@ -136,7 +175,7 @@
       [class.text-stone-600]="activeTab() !== 'materials'"
     >
       <mat-icon class="text-xs">shopping_basket</mat-icon>
-      <span>2. Materia Prima ($1,526.94)</span>
+      <span>2. Materia Prima ({{ totalRawMaterialsCost() | veCurrency:'$':2 }})</span>
     </button>
 
     <button

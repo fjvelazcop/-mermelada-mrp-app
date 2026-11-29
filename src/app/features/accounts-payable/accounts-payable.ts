@@ -183,6 +183,10 @@ export class AccountsPayableComponent {
       nonNullable: true,
       validators: [Validators.min(0.01)],
     }),
+    paidAt: new FormControl<string>(new Date().toISOString().slice(0, 10), {
+      nonNullable: true,
+      validators: [Validators.required, Validators.pattern(/^\d{4}-\d{2}-\d{2}$/)],
+    }),
   });
 
   public bucketLabel(bucket: PayableAgingBucket): string {
@@ -300,6 +304,26 @@ export class AccountsPayableComponent {
     );
   }
 
+  /** Abonos ya registrados de una factura, ordenados por fecha de pago. */
+  public paymentsFor(payable: Payable): PayablePayment[] {
+    return this.api
+      .payablePayments()
+      .filter((payment) => payment.payableId === payable.id)
+      .sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  }
+
+  /** Equivalente en Bs. del pago que se está capturando, con la tasa elegida. */
+  public paymentAmountBs(): number {
+    const value = this.payForm.getRawValue();
+    return Number((Number(value.amountUsd) * Number(value.exchangeRateUsed)).toFixed(2));
+  }
+
+  /** Saldo que quedaría después de aplicar el pago capturado. */
+  public balanceAfterPayment(payable: Payable): number {
+    const amount = Number(this.payForm.controls.amountUsd.value) || 0;
+    return Number(Math.max(0, this.outstandingFor(payable) - amount).toFixed(2));
+  }
+
   public openPayModal(payable: Payable): void {
     if (!this.canEdit() || this.outstandingFor(payable) <= 0) return;
     this.payingPayable.set(payable);
@@ -312,6 +336,7 @@ export class AccountsPayableComponent {
       reference: '',
       amountUsd: this.outstandingFor(payable),
       exchangeRateUsed: rate,
+      paidAt: new Date().toISOString().slice(0, 10),
     });
     this.isPayModalOpen.set(true);
   }
@@ -355,6 +380,7 @@ export class AccountsPayableComponent {
         reference: value.reference.trim(),
         amountUsd: Number(value.amountUsd),
         exchangeRateUsed: Number(value.exchangeRateUsed),
+        paidAt: value.paidAt,
       });
       this.generatedExpense.set(result.expense ?? null);
       this.closePayModal();
@@ -436,8 +462,10 @@ export class AccountsPayableComponent {
     const filename = `cuentas-por-pagar-${this.today.toISOString().slice(0, 10)}`;
     const settings = this.api.fiscalSettings();
     const metadata = {
-      empresa: settings?.companyName || 'Mermeladas Artesanales del Valle C.A.',
-      rif: settings?.companyTaxId || '',
+      fiscal: settings,
+      empresa: settings?.companyName,
+      rif: settings?.companyTaxId,
+      direccionFiscal: settings?.fiscalAddress,
       fecha: this.reportDate,
       tasaCambio: formatVeNumber(this.api.exchangeRates()?.currentUsd || 48.35),
       moneda: 'USD / Bs.',
@@ -456,6 +484,8 @@ export class AccountsPayableComponent {
       subtitle: `Saldo pendiente por proveedor al ${this.reportDate}`,
       empresa: metadata.empresa,
       rif: metadata.rif,
+      fiscal: settings,
+      fiscalAddress: metadata.direccionFiscal,
       exchangeRateUsed: this.api.exchangeRates()?.currentUsd || 48.35,
       currencyLabel: 'USD',
       headers,

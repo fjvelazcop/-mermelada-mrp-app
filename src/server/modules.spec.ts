@@ -34,15 +34,77 @@ async function request(
   path: string,
   method = 'GET',
   body?: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  options: { autoLotStructure?: boolean } = {}
 ): Promise<ApiResponse> {
+  const payload = body;
+  if (
+    path === '/api/production-orders/manual/sheet' &&
+    method === 'POST' &&
+    options.autoLotStructure !== false &&
+    payload &&
+    typeof payload === 'object' &&
+    !Array.isArray(payload)
+  ) {
+    const input = payload as JsonBody;
+    const lotNumber = String(input['lotNumber'] || '').trim();
+    if (lotNumber && !input['lotStructureId']) {
+      const existing = await request('/api/production-lot-structures');
+      const list = Array.isArray(existing.body)
+        ? (existing.body as JsonBody[])
+        : ((existing.body['items'] as JsonBody[] | undefined) || []);
+      const found = list.find((entry) => entry['lotNumber'] === lotNumber);
+      if (found) {
+        input['lotStructureId'] = String(found['id']);
+      } else {
+        const packaging = (input['packaging'] || {}) as JsonBody;
+        const presentationKg = Number(packaging['presentationKg']) || 20;
+        const presentationLines = Array.isArray(packaging['presentations'])
+          ? (packaging['presentations'] as JsonBody[])
+          : [];
+        const marmitas = ((input['marmitas'] as JsonBody[] | undefined) || []).map(
+          (row) => {
+            const totalKg = Number(row['totalKg']) || 0;
+            const captured = Number(row['obtainedUnits']) || 0;
+            const presentationUnits = Array.isArray(row['presentationUnits'])
+              ? (row['presentationUnits'] as JsonBody[])
+              : [];
+            const fromPresentations = presentationUnits.reduce(
+              (sum, item) => sum + (Number(item['units']) || 0),
+              0
+            );
+            const impliedUnits = presentationLines.length
+              ? fromPresentations
+              : totalKg > 0
+                ? totalKg / presentationKg
+                : 0;
+            return {
+              ...row,
+              obtainedUnits: captured || impliedUnits,
+            };
+          }
+        );
+        const created = await request('/api/production-lot-structures', 'POST', {
+          lotNumber,
+          productionDate: input['productionDate'] || '2026-11-03',
+          marmitas,
+          packaging,
+          commitmentReference: input['commitmentReference'],
+          operatorNotes: input['operatorNotes'],
+        });
+        if (created.response.status === 201) {
+          input['lotStructureId'] = String(created.body['id']);
+        }
+      }
+    }
+  }
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...headers,
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   const parsed = (await response.json()) as JsonBody;
   return { response, body: parsed };
@@ -405,6 +467,153 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     ...overrides,
   });
 
+  const structureRow = (number: number) =>
+    sheetRow(number, {
+      guavaKg: 50,
+      sugarKg: 40,
+      starchKg: 2,
+      chemicalG: 100,
+      acidG: 40,
+      totalKg: 60,
+      obtainedUnits: 3,
+      presentationUnits: [{ presentationId: 'g5', units: 3 }],
+    });
+
+  const structurePayload = (lotNumber: string) => ({
+    lotNumber,
+    productionDate: '2026-11-28',
+    marmitas: [1, 2, 3, 4, 5, 6].map((n) => structureRow(n)),
+    packaging: {
+      presentationKg: 5,
+      cunetes: 0,
+      cajas: 0,
+      rendimiento: 88.6,
+      presentations: [
+        {
+          id: 'g5',
+          label: 'Galón 5 kg',
+          presentation: 'galon_5kg',
+          presentationKg: 5,
+          units: 18,
+        },
+      ],
+    },
+    commitmentReference: 'Lote 92 / estructura base',
+    operatorNotes: 'Estructura definida en el Paso 1',
+  });
+
+  it('rechaza registrar producción sin estructura previa', async () => {
+    const { response } = await request(
+      '/api/production-orders/manual/sheet',
+      'POST',
+      {
+        lotNumber: 'L-TEST-SHEET-NO-STRUCTURE',
+        productionDate: '2026-11-03',
+        marmitas: [1, 2, 3, 4, 5, 6].map((n) => sheetRow(n)),
+        packaging: { presentationKg: 20, cunetes: 1, cajas: 0 },
+        processImmediately: false,
+      },
+      {},
+      { autoLotStructure: false }
+    );
+    expect(response.status).toBe(422);
+  });
+
+  it('crea Lote 92 como estructura y al cargar producción hereda la planilla completa', async () => {
+    const beforeStock = (await request('/api/inventory/raw-materials'))
+      .body as unknown as { id: string; currentStock: number }[];
+    const beforeEntries = (await request('/api/accounting/entries')).body as unknown[];
+
+    const createdStructure = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('Lote 92')
+    );
+    expect(createdStructure.response.status).toBe(201);
+    const structureId = String(createdStructure.body['id']);
+    expect(createdStructure.body['status']).toBe('activa');
+
+    const afterStructureStock = (await request('/api/inventory/raw-materials'))
+      .body as unknown as { id: string; currentStock: number }[];
+    const afterStructureEntries = (await request('/api/accounting/entries'))
+      .body as unknown[];
+    expect(afterStructureStock).toEqual(beforeStock);
+    expect(afterStructureEntries).toEqual(beforeEntries);
+
+    const { response, body } = await request(
+      '/api/production-orders/manual/sheet',
+      'POST',
+      {
+        ...structurePayload('Lote 92'),
+        lotStructureId: structureId,
+        // Valores deliberadamente distintos: el servidor debe usar la estructura.
+        productionDate: '2000-01-01',
+        operatorNotes: 'Datos modificados por el cliente',
+        marmitas: [1, 2, 3, 4, 5, 6].map((n) =>
+          sheetRow(n, { obtainedUnits: 999, totalKg: 999 })
+        ),
+      }
+    );
+    expect(response.status).toBe(201);
+    expect(body['productionDate']).toBe('2026-11-28');
+    const sheet = body['manualSheet'] as JsonBody;
+    expect(sheet['sourceLotNumber']).toBe('Lote 92');
+    expect(sheet['sourceLotStructureId']).toBe(structureId);
+    expect((sheet['marmitas'] as JsonBody[])[0]['obtainedUnits']).toBe(3);
+    expect((sheet['marmitas'] as JsonBody[])[0]['totalKg']).toBe(60);
+    expect(body['operatorNotes'] as string).toContain('Paso 1');
+    expect(body['status']).toBe('borrador');
+
+    const structures = (await request('/api/production-lot-structures')).body as JsonBody[];
+    const linked = structures.find((entry) => entry['id'] === structureId);
+    expect(linked?.['status']).toBe('vinculada');
+    expect(linked?.['linkedOrderId']).toBe(body['id']);
+
+    const afterSheetStock = (await request('/api/inventory/raw-materials'))
+      .body as unknown as { id: string; currentStock: number }[];
+    const afterSheetEntries = (await request('/api/accounting/entries'))
+      .body as unknown[];
+    expect(afterSheetStock).toEqual(beforeStock);
+    expect(afterSheetEntries).toEqual(beforeEntries);
+  });
+
+  it('rechaza un lote que no coincide con la estructura seleccionada', async () => {
+    const created = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('Lote 92-B')
+    );
+    expect(created.response.status).toBe(201);
+    const { response } = await request('/api/production-orders/manual/sheet', 'POST', {
+      ...structurePayload('Lote 92'),
+      lotStructureId: String(created.body['id']),
+      processImmediately: false,
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('rechaza reutilizar una estructura ya vinculada', async () => {
+    const created = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('Lote 92-C')
+    );
+    expect(created.response.status).toBe(201);
+    const structureId = String(created.body['id']);
+    const first = await request('/api/production-orders/manual/sheet', 'POST', {
+      ...structurePayload('Lote 92-C'),
+      lotStructureId: structureId,
+      processImmediately: false,
+    });
+    expect(first.response.status).toBe(201);
+    const retry = await request('/api/production-orders/manual/sheet', 'POST', {
+      ...structurePayload('Lote 92-C'),
+      lotStructureId: structureId,
+      processImmediately: false,
+    });
+    expect(retry.response.status).toBe(400);
+  });
+
   it('rejects non administrators', async () => {
     const { response } = await request(
       '/api/production-orders/manual/sheet',
@@ -749,6 +958,73 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     expect(sheet.costs.presentations[0].productionValue).toBeGreaterThan(0);
     expect(sheet.totals.obtainedUnits).toBe(15);
     expect(sheet.totals.estimatedUnits).toBe(15);
+  });
+
+  it('matches presentation units by id and values with the catalog base cost', async () => {
+    const goods = (await request('/api/inventory/finished-goods')).body as unknown as {
+      flavor: string;
+      presentation: string;
+      baseCost: number;
+    }[];
+    const galonRate = goods.find(
+      (item) => item.flavor === 'Guayaba Criolla' && item.presentation === 'galon_5kg'
+    )?.baseCost;
+    expect(galonRate).toBeGreaterThan(0);
+
+    const { response, body } = await request(
+      '/api/production-orders/manual/sheet',
+      'POST',
+      {
+        lotNumber: 'L-TEST-SHEET-PRESENTATION-ID',
+        productionDate: '2026-11-03',
+        marmitas: [1, 2, 3, 4, 5, 6].map((n) =>
+          sheetRow(n, {
+            totalKg: 20,
+            obtainedUnits: 2.5,
+            // Reverse the cell order: matching by index would swap the units.
+            presentationUnits: [
+              { presentationId: 'g5', units: 0.5 },
+              { presentationId: 'p250', units: 2 },
+            ],
+          })
+        ),
+        packaging: {
+          presentationKg: 20,
+          cunetes: 0,
+          cajas: 0,
+          presentations: [
+            {
+              id: 'p250',
+              label: 'Pequeña 250 g',
+              presentation: 'pequena_250g',
+              presentationKg: 0.25,
+              unitRate: 999,
+            },
+            {
+              id: 'g5',
+              label: 'Galón 5 kg',
+              presentation: 'galon_5kg',
+              presentationKg: 5,
+              unitRate: 999,
+            },
+          ],
+        },
+        processImmediately: false,
+      },
+      { 'X-Demo-Role': 'supervisor_planta' }
+    );
+
+    expect(response.status).toBe(201);
+    const sheet = body['manualSheet'] as unknown as {
+      packaging: { presentations: { id: string; units: number; unitRate: number }[] };
+    };
+    expect(sheet.packaging.presentations.map((line) => [line.id, line.units])).toEqual([
+      ['p250', 12],
+      ['g5', 3],
+    ]);
+    // The client-supplied 999 must never override the catalog cost.
+    expect(sheet.packaging.presentations[0].unitRate).not.toBe(999);
+    expect(sheet.packaging.presentations[1].unitRate).toBe(galonRate);
   });
 
   it('saves the sheet and deducts inputs, packaging and produced units once', async () => {

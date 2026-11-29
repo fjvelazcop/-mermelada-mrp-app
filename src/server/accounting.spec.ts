@@ -8,6 +8,11 @@ import type { ErpDatabase as ErpDatabaseType } from './erp-database.js';
 const workDir = mkdtempSync(join(tmpdir(), 'mermelada-accounting-'));
 let ErpDatabase: typeof ErpDatabaseType;
 let dbInstance: ErpDatabaseType;
+const approvalActor = {
+  userId: 'usr-admin-test',
+  userName: 'Administrador de prueba',
+  userRole: 'admin',
+};
 
 beforeAll(async () => {
   setDbPath(join(workDir, 'erp.db'));
@@ -71,7 +76,7 @@ describe('Fase 1 — plan de cuentas y asientos', () => {
     expect(entry.totalCredit).toBe(500);
     expect(dbInstance.getAccountingEntries().length).toBe(before + 1);
 
-    const confirmed = dbInstance.confirmAccountingEntry(entry.id);
+    const confirmed = dbInstance.confirmAccountingEntry(entry.id, approvalActor);
     expect(confirmed.status).toBe('confirmado');
     expect(confirmed.confirmedAt).toBeTruthy();
 
@@ -127,7 +132,7 @@ describe('Fase 1 — plan de cuentas y asientos', () => {
       entry.sourceType === 'inventario' && entry.sourceId === movement.id
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0].status).toBe('confirmado');
+    expect(entries[0].status).toBe('borrador');
     expect(entries[0].totalDebit).toBe(70);
     expect(entries[0].totalCredit).toBe(70);
     expect(entries[0].lines.map((line) => line.accountCode)).toEqual(['1.03.01', '1.01.02']);
@@ -179,7 +184,7 @@ describe('Fase 1 — plan de cuentas y asientos', () => {
     expect(entryFor(cash.id).description).toContain(`Banco BNC · Ref. TRANSF-${suffix}`);
     expect(entryFor(credit.id).lines.map((line) => line.accountCode)).toEqual(['1.03.01', '2.01.01']);
     expect(entryFor(credit.id).description).not.toContain('Banco BNC');
-    expect(entryFor(credit.id).status).toBe('confirmado');
+    expect(entryFor(credit.id).status).toBe('borrador');
   });
 
   it('permite saldo provisional editable y usa la cuenta elegida en asientos automáticos', () => {
@@ -225,7 +230,7 @@ describe('Fase 1 — plan de cuentas y asientos', () => {
       .getAccountingEntries()
       .find((item) => item.sourceType === 'inventario' && item.sourceId === movement.id)!;
     expect(entry.lines.map((line) => line.accountCode)).toEqual(['1.03.01', account.code]);
-    expect(entry.status).toBe('confirmado');
+    expect(entry.status).toBe('borrador');
 
     const before = dbInstance.getAccountingEntries().length;
     expect(() =>
@@ -261,9 +266,110 @@ describe('Fase 1 — plan de cuentas y asientos', () => {
       })
     ).toThrow(/deshabilitado/);
   });
+
+  it('deja en preaprobación el asiento propuesto por un cobro', () => {
+    const customer = dbInstance.getCustomers()[0];
+    const good = dbInstance.getFinishedGoods()[0];
+    const order = dbInstance.addSalesOrder({
+      customerId: customer.id,
+      customerName: customer.businessName,
+      customerTaxId: customer.taxId,
+      orderDate: '2026-12-02',
+      deliveryDate: '2026-12-04',
+      status: 'pendiente',
+      saleCondition: 'credito',
+      paymentMethod: 'credito',
+      creditDays: 30,
+      exchangeRateUsed: 50,
+      items: [
+        {
+          finishedGoodId: good.id,
+          flavor: good.flavor,
+          presentation: good.presentation,
+          presentationLabel: good.presentationLabel,
+          quantity: 1,
+          unitPrice: good.suggestedWholesalePrice,
+          subtotal: good.suggestedWholesalePrice,
+          taxCategory: 'exento',
+          taxRatePercent: 0,
+        },
+      ],
+      subtotal: good.suggestedWholesalePrice,
+      taxAmount: 0,
+      total: good.suggestedWholesalePrice,
+    } as Parameters<typeof dbInstance.addSalesOrder>[0]);
+    const reference = `COB-PREAPROB-${Date.now()}`;
+
+    dbInstance.collectSalesOrder(order.id, {
+      bankCode: '0108',
+      bankName: 'Banco de prueba',
+      paymentMethod: 'transferencia_bancaria',
+      reference,
+      amountUsd: order.total,
+      exchangeRateUsed: 50,
+    });
+
+    const collection = dbInstance
+      .getSalesOrderCollections(order.id)
+      .find((item) => item.reference === reference)!;
+    const entry = dbInstance
+      .getAccountingEntries()
+      .find((item) => item.sourceType === 'cobro' && item.sourceId === collection.id);
+    expect(entry?.status).toBe('borrador');
+  });
+
+  it('exige aprobación explícita con actor admin/master', () => {
+    const entry = dbInstance.createAccountingEntry({
+      date: '2026-12-05',
+      description: 'Asiento que requiere aprobación',
+      lines: [
+        {accountCode: '1.01.02', debit: 20},
+        {accountCode: '4.01.01', credit: 20},
+      ],
+    });
+
+    expect(() => dbInstance.confirmAccountingEntry(entry.id)).toThrow(/usuario responsable/);
+    expect(() =>
+      dbInstance.confirmAccountingEntry(entry.id, {
+        userId: 'usr-operario',
+        userName: 'Operario',
+        userRole: 'operator',
+      })
+    ).toThrow(/admin o master/);
+    expect(dbInstance.getAccountingEntry(entry.id)?.status).toBe('borrador');
+
+    const approved = dbInstance.confirmAccountingEntry(entry.id, approvalActor);
+    expect(approved.status).toBe('confirmado');
+    expect(approved.confirmedAt).toBeTruthy();
+  });
+
+  it('excluye borradores de libros y estados financieros hasta su aprobación', () => {
+    const description = `Asiento preaprobación ${Date.now()}`;
+    const entry = dbInstance.createAccountingEntry({
+      date: '2026-12-06',
+      description,
+      lines: [
+        {accountCode: '1.01.02', debit: 50},
+        {accountCode: '4.01.01', credit: 50},
+      ],
+    });
+
+    const diarioDraft = dbInstance.getAccountingBook('diario', 2026, 12);
+    expect(JSON.stringify(diarioDraft.rows)).not.toContain(description);
+    const resultadoDraft = dbInstance.getAccountingBook('estado_resultados', 2026, 12);
+    const ingresosDraft = resultadoDraft.totals.find((item) => item.label === 'Ingresos')?.value ?? 0;
+
+    dbInstance.confirmAccountingEntry(entry.id, approvalActor);
+
+    const diarioPosted = dbInstance.getAccountingBook('diario', 2026, 12);
+    expect(JSON.stringify(diarioPosted.rows)).toContain(description);
+    const resultadoPosted = dbInstance.getAccountingBook('estado_resultados', 2026, 12);
+    const ingresosPosted = resultadoPosted.totals.find((item) => item.label === 'Ingresos')?.value ?? 0;
+    expect(ingresosPosted).toBeCloseTo(ingresosDraft + 50, 2);
+  });
 });
 
-describe('Libros contables provisionales', () => {
+describe('Libros contables operativos', () => {
   it('genera Diario, Mayor y Balance de Comprobación cuadrados', () => {
     const entry = dbInstance.createAccountingEntry({
       date: '2026-11-05',
@@ -273,11 +379,14 @@ describe('Libros contables provisionales', () => {
         {accountCode: '4.01.01', credit: 100},
       ],
     });
-    dbInstance.confirmAccountingEntry(entry.id);
+    dbInstance.confirmAccountingEntry(entry.id, approvalActor);
 
     const diario = dbInstance.getAccountingBook('diario', 2026, 11);
     expect(diario.periodKey).toBe('2026-11');
     expect(diario.metadata.provisional).toBe(true);
+    expect(diario.notes.join(' ')).toContain('LIBRO OPERATIVO');
+    expect(diario.notes.join(' ')).not.toContain('BORRADOR');
+    expect(diario.notes.join(' ')).not.toContain('PROVISIONAL');
     expect(diario.totals.find((item) => item.label === 'Diferencia')?.value).toBe(0);
     expect(diario.rows.some((item) => item.cells.includes('Venta de prueba para libros'))).toBe(true);
 
@@ -313,7 +422,7 @@ describe('Libros contables provisionales', () => {
         {accountCode: '4.01.01', credit: 10},
       ],
     });
-    dbInstance.confirmAccountingEntry(entry.id);
+    dbInstance.confirmAccountingEntry(entry.id, approvalActor);
 
     const book = dbInstance.getAccountingBook('diario', 2026, 11);
     expect(book.headers).toContain('Débito USD');
@@ -436,7 +545,7 @@ describe('Fase 0 — valores fiscales de referencia y parámetros de libros', ()
     expect(dbInstance.getActiveFiscalReferenceValue('iva', '2026-01-01')).toBeNull();
   });
 
-  it('deja explícita la referencia provisional de IVA 0%/8% en Compras y Ventas', () => {
+  it('deja explícita la referencia operativa de IVA 0%/8% en Compras y Ventas', () => {
     const ventas = dbInstance.getAccountingBook('ventas', 2026, 11);
     const compras = dbInstance.getAccountingBook('compras', 2026, 11);
     expect(ventas.notes.join(' ')).toContain('0%/8%');

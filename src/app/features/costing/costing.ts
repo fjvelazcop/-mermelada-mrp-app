@@ -1,11 +1,20 @@
-import {ChangeDetectionStrategy, Component, inject, signal, computed} from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  PLATFORM_ID,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import {ReactiveFormsModule, FormGroup, FormControl, Validators} from '@angular/forms';
-import {DecimalPipe} from '@angular/common';
+import {DecimalPipe, isPlatformBrowser} from '@angular/common';
 import {MatIconModule} from '@angular/material/icon';
 import {ErpApiService} from '../../core/services/erp-api.service';
 import {ModuleHelpComponent} from '../../shared/components/module-help/module-help';
 import {VeCurrencyPipe, formatVeNumber} from '../../core/pipes/ve-currency.pipe';
 import {exportToCsv, exportToExcel, downloadDetailedCostEstimationPdf} from '../../core/utils/export.utils';
+import {resolveFiscalIdentity} from '../../core/utils/fiscal-document.utils';
 import {
   RawMaterialCostItem,
   PackagingCostItem,
@@ -13,6 +22,11 @@ import {
   FixedExpenseItem,
   WorkerPayrollItem,
 } from '../../core/models/erp.models';
+import {
+  COSTING_STORAGE_KEY,
+  parseCostingSnapshot,
+  type CostingSnapshot,
+} from './costing-storage.utils';
 
 export type CostingMobileTab =
   | 'summary'
@@ -38,6 +52,19 @@ export class CostingComponent {
   public workDaysPerMonth = signal<number>(24); // 24 días laborables al mes
   public customMarginPercent = signal<number>(35); // Margen personalizado %
   public rate = computed(() => this.api.exchangeRates()?.currentUsd || 48.35);
+
+  // Guardado local explícito: el simulador no escribe en APIs ni en contabilidad.
+  public hasUnsavedChanges = signal(false);
+  public lastSavedAt = signal<string | null>(null);
+  public canSaveCosting = computed(() => this.api.hasPermission('costing', 'canEdit'));
+  public savedAtLabel = computed(() => {
+    const savedAt = this.lastSavedAt();
+    return savedAt ? `Guardado ${savedAt.slice(0, 10)} ${savedAt.slice(11, 16)} UTC` : 'Valores de referencia';
+  });
+
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly isBrowser = isPlatformBrowser(this.platformId);
+  private savedSnapshot!: CostingSnapshot;
 
   // 1. Envases y etiquetas 20k (Potes 20kg + Etiquetas)
   public packaging20k = signal<PackagingCostItem[]>([
@@ -375,6 +402,83 @@ export class CostingComponent {
     retailGrossProfit: 1.17,
   });
 
+  constructor() {
+    const stored = this.readStoredSnapshot();
+    if (stored) {
+      this.applySnapshot(stored);
+      this.lastSavedAt.set(stored.savedAt);
+    }
+    this.savedSnapshot = this.captureSnapshot(this.lastSavedAt());
+
+    effect(() => {
+      const current = JSON.stringify(this.captureSnapshot(this.lastSavedAt()));
+      this.hasUnsavedChanges.set(current !== JSON.stringify(this.savedSnapshot));
+    });
+  }
+
+  // --- GUARDADO LOCAL EXPLÍCITO ---
+
+  private readStoredSnapshot(): CostingSnapshot | null {
+    if (!this.isBrowser) return null;
+    try {
+      return parseCostingSnapshot(localStorage.getItem(COSTING_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  private captureSnapshot(savedAt: string | null): CostingSnapshot {
+    return {
+      productionKilosBase: this.productionKilosBase(),
+      workDaysPerMonth: this.workDaysPerMonth(),
+      customMarginPercent: this.customMarginPercent(),
+      packaging20k: this.packaging20k().map((item) => ({...item})),
+      packagingCaja20k: this.packagingCaja20k().map((item) => ({...item})),
+      packagingGalon: this.packagingGalon().map((item) => ({...item})),
+      packagingBalde15k: this.packagingBalde15k().map((item) => ({...item})),
+      samples: this.samples().map((item) => ({...item})),
+      rawMaterials: this.rawMaterials().map((item) => ({...item})),
+      workers: this.workers().map((item) => ({...item})),
+      fixedExpenses: this.fixedExpenses().map((item) => ({...item})),
+      savedAt,
+    };
+  }
+
+  private applySnapshot(snapshot: CostingSnapshot): void {
+    this.productionKilosBase.set(snapshot.productionKilosBase);
+    this.workDaysPerMonth.set(snapshot.workDaysPerMonth);
+    this.customMarginPercent.set(snapshot.customMarginPercent);
+    this.packaging20k.set(snapshot.packaging20k.map((item) => ({...item})));
+    this.packagingCaja20k.set(snapshot.packagingCaja20k.map((item) => ({...item})));
+    this.packagingGalon.set(snapshot.packagingGalon.map((item) => ({...item})));
+    this.packagingBalde15k.set(snapshot.packagingBalde15k.map((item) => ({...item})));
+    this.samples.set(snapshot.samples.map((item) => ({...item})));
+    this.rawMaterials.set(snapshot.rawMaterials.map((item) => ({...item})));
+    this.workers.set(snapshot.workers.map((item) => ({...item})));
+    this.fixedExpenses.set(snapshot.fixedExpenses.map((item) => ({...item})));
+  }
+
+  public saveCostingStructure(): void {
+    if (!this.canSaveCosting() || !this.isBrowser) return;
+    const savedAt = new Date().toISOString();
+    const snapshot = this.captureSnapshot(savedAt);
+    try {
+      localStorage.setItem(COSTING_STORAGE_KEY, JSON.stringify(snapshot));
+      this.savedSnapshot = snapshot;
+      this.lastSavedAt.set(savedAt);
+      this.hasUnsavedChanges.set(false);
+      this.api.showToast('Estructura de costos guardada en este navegador.');
+    } catch {
+      this.api.showToast('No se pudo guardar la estructura de costos en este navegador.');
+    }
+  }
+
+  public discardCostingChanges(): void {
+    this.applySnapshot(this.savedSnapshot);
+    this.hasUnsavedChanges.set(false);
+    this.api.showToast('Cambios descartados; se restauró la última versión guardada.');
+  }
+
   // --- REACTIVE UPDATERS FOR CALCULATION ---
 
   public updateRawMaterialField(id: string, field: 'costBcv' | 'presentation' | 'cantProduction', rawVal: string | number) {
@@ -605,7 +709,9 @@ export class CostingComponent {
     rows.push(['Precio Margen 25%', '', '', '', '', '', formatVeNumber(this.cunetePrices().margin25 * mult, 2)]);
     rows.push(['Precio Margen 20%', '', '', '', '', '', formatVeNumber(this.cunetePrices().margin20 * mult, 2)]);
 
-    exportToExcel(`estructura_costos_mermelada_20kg_${new Date().toISOString().slice(0, 10)}.xls`, 'Estructura Costos 20kg', headers, rows);
+    exportToExcel(`estructura_costos_mermelada_20kg_${new Date().toISOString().slice(0, 10)}.xls`, 'Estructura Costos 20kg', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportDetailedCostCsv() {
@@ -643,6 +749,7 @@ export class CostingComponent {
       customMarginPercent: this.customMarginPercent(),
       exchangeRate: this.rate(),
       currencyMode: this.currencyMode(),
+      fiscal: this.api.fiscalSettings(),
       rawMaterials: this.rawMaterials(),
       packaging20k: this.packaging20k(),
       packagingCaja20k: this.packagingCaja20k(),
@@ -686,6 +793,7 @@ export class CostingComponent {
     const rate = this.rate();
     const curr = this.currencyMode() === 'USD' ? '$' : 'Bs.';
     const mult = this.currencyMode() === 'USD' ? 1 : rate;
+    const issuer = resolveFiscalIdentity(this.api.fiscalSettings());
     const cunete25 = (this.cunetePrices().margin25 * mult).toFixed(2);
     const cunete30 = (this.cunetePrices().margin30 * mult).toFixed(2);
     const caja25 = (this.cajaPrices().margin25 * mult).toFixed(2);
@@ -695,7 +803,7 @@ export class CostingComponent {
     const body = encodeURIComponent(
 `Estimado cliente / distribuidor,
 
-Le saludamos cordialmente desde Mermeladas Artesanales del Valle C.A. (PulpaCraft MRP).
+Le saludamos cordialmente desde ${issuer.companyName} (PulpaCraft MRP).
 
 Adjunto a este correo encontrará el Reporte Oficial de Estimación de Costos y Precios generado para su revisión:
 
@@ -720,8 +828,8 @@ Quedamos a su entera disposición para coordinar su orden de producción.
 
 Atentamente,
 Gerencia de Comercialización & Costos
-PulpaCraft MRP · Mermeladas Artesanales del Valle C.A.
-RIF: J-40899231-0`
+${issuer.companyName}
+RIF: ${issuer.companyTaxId}`
     );
 
     if (typeof window !== 'undefined') {

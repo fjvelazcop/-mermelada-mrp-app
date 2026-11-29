@@ -485,6 +485,33 @@ interface ProductionManualSheet {
   costs: ProductionSheetCosts;
   /** Insumos concretos elegidos para almidón, químico y ácido. */
   ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
+  /** Estructura de lote que alimentó esta planilla (Paso 1 → Paso 2). */
+  sourceLotStructureId?: string;
+  sourceLotNumber?: string;
+}
+
+/**
+ * Paso 1 del flujo de producción: estructura base de un lote.
+ *
+ * No descuenta inventario, no crea movimientos y no genera asientos. Solo
+ * define la planilla completa que luego se hereda al registrar la producción.
+ */
+export interface ProductionLotStructure {
+  id: string;
+  lotNumber: string;
+  productionDate: string;
+  commitmentReference?: string;
+  operatorNotes?: string;
+  ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
+  marmitas: ProductionMarmitaSheetRow[];
+  packaging: ProductionSheetPackaging;
+  status: 'activa' | 'vinculada';
+  linkedOrderId?: string;
+  linkedOrderNumber?: string;
+  createdAt: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ProductionOrder {
@@ -1452,6 +1479,9 @@ export interface AuditLogDetails {
   remainingUsd?: number;
   collectionCount?: number;
   lotNumber?: string;
+  marmitas?: number;
+  presentations?: number;
+  sourceLotStructureId?: string;
   brix?: number;
   wasteKg?: number;
   previousStock?: number;
@@ -1522,6 +1552,8 @@ export interface AuditLogEntry {
     | 'orden_manual_eliminada'
     | 'orden_manual_procesada'
     | 'orden_manual_anulada'
+    | 'estructura_lote_creada'
+    | 'estructura_lote_actualizada'
     | 'receta_bom_creada'
     | 'presentacion_creada'
     | 'presentacion_actualizada'
@@ -2019,7 +2051,7 @@ export function createDefaultAccountingOpening(
     ],
     adjustments: [],
     notes:
-      'Asiento de apertura borrador/provisional. No validado por el contador; no activa retenciones, facturación digital ni cadena hash (#13).',
+      'Asiento de apertura propuesto como referencia. No contabilizado ni autorizado por el contador; no activa retenciones, facturación digital ni cadena hash (#13).',
     updatedAt: new Date(0).toISOString(),
     updatedBy: 'sistema',
   };
@@ -2132,7 +2164,7 @@ export function summarizeOpening(
     differenceBs,
     balanced,
     pendingMessage: balanced
-      ? 'Cuadre provisional alcanzado; el asiento continúa en borrador hasta autorización expresa (#13).'
+      ? 'Cuadre alcanzado; el asiento queda como propuesta hasta autorización expresa (#13).'
       : differenceUsd > 0
         ? `Falta contrapartida en Patrimonio/Resultados: USD ${Math.abs(differenceUsd).toFixed(2)} / Bs. ${Math.abs(differenceBs).toFixed(2)} (débitos mayores).`
         : `Falta contrapartida en Patrimonio/Resultados: USD ${Math.abs(differenceUsd).toFixed(2)} / Bs. ${Math.abs(differenceBs).toFixed(2)} (créditos mayores).`,

@@ -468,7 +468,9 @@ export class DashboardComponent implements OnDestroy {
       r.notes || '',
     ]);
 
-    exportToExcel(`historico_tasas_venezuela_${new Date().toISOString().slice(0, 10)}.xls`, 'Tasas USD USDT', headers, rows);
+    exportToExcel(`historico_tasas_venezuela_${new Date().toISOString().slice(0, 10)}.xls`, 'Tasas USD USDT', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportRatesPdf() {
@@ -490,12 +492,13 @@ export class DashboardComponent implements OnDestroy {
       r.source,
     ]);
 
-    void exportToPdf(
-      'Registro Diario de Cotización de Divisas (USD y USDT) en Venezuela',
-      `Tasa Oficial Actual: Bs. ${formatVeNumber(this.rates()?.currentUsd || 48.35, 2)} | Tasa USDT: Bs. ${formatVeNumber(this.rates()?.currentUsdt || 54.80, 2)}`,
+    void exportToPdf({
+      title: 'Registro Diario de Cotización de Divisas (USD y USDT) en Venezuela',
+      subtitle: `Tasa Oficial Actual: Bs. ${formatVeNumber(this.rates()?.currentUsd || 48.35, 2)} | Tasa USDT: Bs. ${formatVeNumber(this.rates()?.currentUsdt || 54.80, 2)}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 
   public exportWeeklySalesCsv() {
@@ -569,7 +572,9 @@ export class DashboardComponent implements OnDestroy {
       w.status === 'activa' ? 'Activa' : 'Inactiva',
     ]);
 
-    exportToExcel(`ventas_semanales_recharts_${new Date().toISOString().slice(0, 10)}.xls`, 'Ventas Semanales', headers, rows);
+    exportToExcel(`ventas_semanales_recharts_${new Date().toISOString().slice(0, 10)}.xls`, 'Ventas Semanales', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportWeeklySalesPdf() {
@@ -590,12 +595,13 @@ export class DashboardComponent implements OnDestroy {
       w.status === 'activa' ? 'Activa' : 'Inactiva',
     ]);
 
-    void exportToPdf(
-      'Análisis Semanal de Ventas y Márgenes - PulpaCraft MRP',
-      `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia BCV: Bs. ${formatVeNumber(rate, 2)}`,
+    void exportToPdf({
+      title: 'Análisis Semanal de Ventas y Márgenes - PulpaCraft MRP',
+      subtitle: `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia BCV: Bs. ${formatVeNumber(rate, 2)}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 
   public exportInventoryTurnoverCsv() {
@@ -647,7 +653,9 @@ export class DashboardComponent implements OnDestroy {
       t.status === 'activa' ? 'Operación Normal' : 'Semana Inactiva',
     ]);
 
-    exportToExcel(`rotacion_inventario_turnover_${new Date().toISOString().slice(0, 10)}.xls`, 'Rotación Inventario', headers, rows);
+    exportToExcel(`rotacion_inventario_turnover_${new Date().toISOString().slice(0, 10)}.xls`, 'Rotación Inventario', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportInventoryTurnoverPdf() {
@@ -662,12 +670,13 @@ export class DashboardComponent implements OnDestroy {
       `$ ${formatVeNumber(t.holdingCost, 2)}`,
     ]);
 
-    void exportToPdf(
-      'Reporte de Rotación de Inventarios (Inventory Turnover) - PulpaCraft',
-      'Monitoreo del ciclo de rotación y mitigación de mermas en frutas perecederas y envases',
+    void exportToPdf({
+      title: 'Reporte de Rotación de Inventarios (Inventory Turnover) - PulpaCraft',
+      subtitle: 'Monitoreo del ciclo de rotación y mitigación de mermas en frutas perecederas y envases',
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 
   public exportMonthlySalesCsv() {
@@ -725,7 +734,9 @@ export class DashboardComponent implements OnDestroy {
       s.grossMarginPercent,
     ]);
 
-    exportToExcel(`ventas_mensuales_comparativo_${new Date().toISOString().slice(0, 10)}.xls`, 'Ventas Mensuales', headers, rows);
+    exportToExcel(`ventas_mensuales_comparativo_${new Date().toISOString().slice(0, 10)}.xls`, 'Ventas Mensuales', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportMonthlySalesPdf() {
@@ -752,12 +763,13 @@ export class DashboardComponent implements OnDestroy {
       `${formatVeNumber(s.grossMarginPercent, 1)}%`,
     ]);
 
-    void exportToPdf(
-      'Comparativo Mensual de Ventas y Márgenes de Producción - PulpaCraft',
-      `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia BCV: Bs. ${formatVeNumber(rate, 2)}`,
+    void exportToPdf({
+      title: 'Comparativo Mensual de Ventas y Márgenes de Producción - PulpaCraft',
+      subtitle: `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia BCV: Bs. ${formatVeNumber(rate, 2)}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 
   public exportExecutiveReportPdf() {
@@ -776,12 +788,13 @@ export class DashboardComponent implements OnDestroy {
       ['Unidades Producidas Mes', `${formatVeNumber(m?.unitsProducedMonth || 0, 0)} frascos`, 'Presentaciones pequeña y grande'],
     ];
 
-    void exportToPdf(
-      'Informe Ejecutivo de Rentabilidad y Operaciones PulpaCraft MRP',
-      `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Generado: ${new Date().toLocaleDateString('es-VE')}`,
+    void exportToPdf({
+      title: 'Informe Ejecutivo de Rentabilidad y Operaciones PulpaCraft MRP',
+      subtitle: `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Generado: ${new Date().toLocaleDateString('es-VE')}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 
   // --- STOCK ALERT METHODS ---
@@ -874,12 +887,13 @@ export class DashboardComponent implements OnDestroy {
       isBs ? `Bs. ${formatVeNumber(a.estimatedReplenishCostBs, 2)}` : `$ ${formatVeNumber(a.estimatedReplenishCostUsd, 2)}`,
     ]);
 
-    void exportToPdf(
-      'Auditoría y Alertas de Stock Mínimo e Insumos para Producción - PulpaCraft',
-      `Tasa Oficial BCV: Bs. ${formatVeNumber(rate, 2)} | Alertas Críticas: ${this.criticalAlertsCount()} | Bajo Mínimo: ${this.warningAlertsCount()}`,
+    void exportToPdf({
+      title: 'Auditoría y Alertas de Stock Mínimo e Insumos para Producción - PulpaCraft',
+      subtitle: `Tasa Oficial BCV: Bs. ${formatVeNumber(rate, 2)} | Alertas Críticas: ${this.criticalAlertsCount()} | Bajo Mínimo: ${this.warningAlertsCount()}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 
   /** Color de la etiqueta de categoría según el catálogo editable de inventario. */

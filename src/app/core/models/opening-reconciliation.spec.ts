@@ -28,7 +28,7 @@ describe('Cuadre de apertura #13', () => {
     expect(summary.entryLines).toHaveLength(1);
   });
 
-  it('cuadra al capturar aportes y conserva el asiento como propuesta borrador', () => {
+  it('cuadra al capturar aportes y conserva el asiento como propuesta sin autorizar', () => {
     const opening = createDefaultAccountingOpening(40);
     opening.shareholders.push({
       id: 'acc-1',
@@ -45,7 +45,7 @@ describe('Cuadre de apertura #13', () => {
     expect(summary.differenceUsd).toBe(0);
     expect(summary.differenceBs).toBe(0);
     expect(summary.entryLines).toHaveLength(2);
-    expect(summary.pendingMessage).toContain('continúa en borrador');
+    expect(summary.pendingMessage).toContain('queda como propuesta');
   });
 
   it('deriva USD desde Bs usando la tasa de la línea', () => {

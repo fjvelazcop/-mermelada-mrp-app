@@ -727,6 +727,8 @@ export class ExpensesComponent {
       e.accountingAccountCode || 'S/C',
     ]);
 
-    exportToExcel('Reporte_Egresos_PulpaCraft.xlsx', 'Comprobantes de Egreso', headers, rows);
+    exportToExcel('Reporte_Egresos_PulpaCraft.xlsx', 'Comprobantes de Egreso', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 }

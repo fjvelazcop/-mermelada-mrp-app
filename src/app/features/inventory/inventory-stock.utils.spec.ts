@@ -219,3 +219,79 @@ describe('Buscador visual del consolidado', () => {
     ).toBe(consolidation);
   });
 });
+
+describe('Presentación y cantidad de insumos no medidos por peso', () => {
+  const todayIso = '2026-11-25';
+  const categoryLabel = (code: string) => `Etiqueta ${code}`;
+  const packaging = [
+    material('m1', 'MP-EMP-14', 'Etiqueta Adhesiva Industrial Formato 20kg Guayaba', 'empaque', 921, 'unidades', 0.28),
+    material('m2', 'MP-EMP-09', 'Etiqueta Adhesiva Grado Industrial 5kg Guayaba', 'empaque', 0, 'unidades', 0.18),
+    {
+      ...material('m3', 'MP-EMP-15', 'Frasco 300 g con Tapa para Mermelada', 'envases', 40, 'unidades', 0.5),
+      notes: 'Envase para la presentación de 300 gramos',
+    },
+    material('m4', 'MP-EMP-01', 'Frasco Hexagonal 250g', 'empaque', 380, 'unidades', 0.32),
+    material('m5', 'MP-EMP-06', 'Tapa Metálica 82mm Dorada', 'empaque', 150, 'unidades', 0.16),
+    material('m6', 'MP-FRU-01', 'Guayaba Roja Criolla', 'fruta', 10, 'kg', 1.25),
+  ];
+  const consolidation = buildStockConsolidation({
+    materials: packaging,
+    movements: [],
+    exchangeRate: 48,
+    todayIso,
+    categoryLabel,
+  });
+
+  it('infiere la presentación/tamaño desde el nombre del insumo', () => {
+    expect(consolidation.byMaterial.map((row) => row.presentationLabel)).toEqual([
+      '20 kg',
+      '5 kg',
+      '300 g',
+      '250 g',
+      '82 mm',
+      'Sin presentación',
+    ]);
+  });
+
+  it('muestra la cantidad en unidades y deja null la cantidad de los insumos por peso', () => {
+    expect(consolidation.byMaterial.map((row) => row.unitQuantity)).toEqual([
+      921, 0, 40, 380, 150, null,
+    ]);
+    expect(consolidation.byMaterial[5].stockKg).toBe(10);
+    expect(consolidation.byMaterial[3].stockKg).toBe(0);
+  });
+
+  it('conserva el detalle por insumo dentro de cada grupo sin alterar los totales', () => {
+    const guayaba = consolidation.byGroup.find((group) => group.key === 'guayaba');
+    expect(guayaba?.rows.map((row) => row.material.code)).toEqual([
+      'MP-EMP-14',
+      'MP-EMP-09',
+      'MP-FRU-01',
+    ]);
+    const empaque = consolidation.byGroup.find((group) => group.key === 'empaque');
+    expect(empaque?.rows.map((row) => row.material.code)).toEqual([
+      'MP-EMP-01',
+      'MP-EMP-06',
+    ]);
+    expect(consolidation.totalKg).toBe(10);
+    expect(consolidation.totalUsd).toBeCloseTo(
+      921 * 0.28 + 40 * 0.5 + 380 * 0.32 + 150 * 0.16 + 10 * 1.25,
+      2
+    );
+  });
+
+  it('busca por presentación con y sin espacio sin cambiar los totales globales', () => {
+    const withSpace = filterStockConsolidation(consolidation, {
+      search: '5 kg',
+      categoryLabel,
+    });
+    const compact = filterStockConsolidation(consolidation, {
+      search: '300g',
+      categoryLabel,
+    });
+    expect(withSpace.byMaterial.map((row) => row.material.code)).toEqual(['MP-EMP-09']);
+    expect(compact.byMaterial.map((row) => row.material.code)).toEqual(['MP-EMP-15']);
+    expect(withSpace.totalKg).toBe(consolidation.totalKg);
+    expect(compact.totalUsd).toBe(consolidation.totalUsd);
+  });
+});

@@ -21,6 +21,7 @@ import {
 import {VeCurrencyPipe, formatVeNumber} from '../../core/pipes/ve-currency.pipe';
 import {spanishCurrencyWords} from '../../core/utils/spanish-currency-words';
 import {exportToCsv, exportToExcel, exportToPdf} from '../../core/utils/export.utils';
+import {resolveFiscalPrintNotes} from '../../core/utils/fiscal-document.utils';
 import {computeInvoiceDueDate} from './fiscal-invoice-dates';
 
 const MONTH_LABELS = [
@@ -282,7 +283,10 @@ export class FiscalInvoicesComponent implements OnInit {
 
   /** Leyenda fiscal del pie de página, con fallback a la configuración actual. */
   public invoicePrintNotes(invoice: FiscalInvoice): string {
-    return invoice.emitterSnapshot?.printNotes || this.api.fiscalSettings()?.printNotes || '';
+    return resolveFiscalPrintNotes(
+      invoice.emitterSnapshot?.printNotes,
+      this.api.fiscalSettings()?.printNotes
+    );
   }
 
   public formatShortDate(value?: string): string {
@@ -564,11 +568,13 @@ export class FiscalInvoicesComponent implements OnInit {
         row.fiscalCreditEligible ? 'Sí' : 'No',
       ]);
 
+      const settings = this.api.fiscalSettings();
       const metadata = {
-        empresa:
-          this.api.fiscalSettings()?.companyName ||
-          'Mermeladas Artesanales del Valle C.A.',
-        rif: this.api.fiscalSettings()?.companyTaxId || '',
+        fiscal: settings,
+        empresa: settings?.companyName,
+        rif: settings?.companyTaxId,
+        direccionFiscal: settings?.fiscalAddress,
+        notas: settings?.printNotes,
         fecha: new Date().toLocaleString('es-VE'),
         moneda: 'USD',
       };
@@ -602,6 +608,9 @@ export class FiscalInvoicesComponent implements OnInit {
         subtitle: 'Documentos fiscales de ventas del período',
         empresa: metadata.empresa,
         rif: metadata.rif,
+        fiscal: settings,
+        fiscalAddress: metadata.direccionFiscal,
+        footerNote: metadata.notas,
         currencyLabel: 'USD',
         headers: salesHeaders,
         rows: salesRows,
@@ -616,6 +625,9 @@ export class FiscalInvoicesComponent implements OnInit {
         subtitle: 'Comprobantes de egresos elegibles del período',
         empresa: metadata.empresa,
         rif: metadata.rif,
+        fiscal: settings,
+        fiscalAddress: metadata.direccionFiscal,
+        footerNote: metadata.notas,
         currencyLabel: 'USD',
         headers: purchaseHeaders,
         rows: purchaseRows,

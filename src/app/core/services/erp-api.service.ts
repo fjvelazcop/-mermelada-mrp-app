@@ -8,6 +8,7 @@ import {
   FinishedGood,
   RecipeBOM,
   ProductionOrder,
+  ProductionLotStructure,
   ProductionMarmitaSheetRow,
   ProductionSheetPresentationLine,
   PresentationTypeConfig,
@@ -76,7 +77,7 @@ import {formatVeCurrency} from '../pipes/ve-currency.pipe';
 import type {ManualSheetIngredientMaterialIds} from '../utils/manual-sheet-ingredients';
 import {computed} from '@angular/core';
 
-/** Cuerpo enviado al guardar el borrador de apertura #13. */
+/** Cuerpo enviado al guardar la referencia de apertura #13. */
 export interface AccountingOpeningPayload {
   legalEntity: OpeningLegalEntityDraft;
   cutoffDate: string;
@@ -929,6 +930,7 @@ export class ErpApiService {
   public finishedGoods = signal<FinishedGood[]>([]);
   public recipes = signal<RecipeBOM[]>([]);
   public productionOrders = signal<ProductionOrder[]>([]);
+  public lotStructures = signal<ProductionLotStructure[]>([]);
   public customers = signal<Customer[]>([]);
   public salesOrders = signal<SalesOrder[]>([]);
   public suppliers = signal<Supplier[]>([]);
@@ -1246,6 +1248,7 @@ export class ErpApiService {
         fGoods,
         recs,
         pOrders,
+        lotStructuresList,
         custs,
         sOrders,
         supplierList,
@@ -1278,6 +1281,7 @@ export class ErpApiService {
         firstValueFrom(this.http.get<FinishedGood[]>('/api/inventory/finished-goods')),
         firstValueFrom(this.http.get<RecipeBOM[]>('/api/recipes')),
         firstValueFrom(this.http.get<ProductionOrder[]>('/api/production-orders')),
+        firstValueFrom(this.http.get<ProductionLotStructure[]>('/api/production-lot-structures')).catch(() => []),
         firstValueFrom(this.http.get<Customer[]>('/api/sales/customers')),
         firstValueFrom(this.http.get<SalesOrder[]>('/api/sales/orders')),
         firstValueFrom(this.http.get<Supplier[]>('/api/suppliers')).catch(() => []),
@@ -1315,6 +1319,7 @@ export class ErpApiService {
       this.finishedGoods.set(fGoods);
       this.recipes.set(recs);
       this.productionOrders.set(pOrders);
+      this.lotStructures.set(lotStructuresList || []);
       this.customers.set(custs);
       this.salesOrders.set(sOrders);
       this.suppliers.set(supplierList || []);
@@ -1707,7 +1712,70 @@ export class ErpApiService {
     }
   }
 
+  public async createLotStructure(data: {
+    lotNumber: string;
+    productionDate: string;
+    ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
+    marmitas: ProductionMarmitaSheetRow[];
+    packaging: {
+      presentationKg: number;
+      cunetes: number;
+      cajas: number;
+      rendimiento?: number;
+      presentations?: {
+        id: string;
+        label?: string;
+        presentation: ProductionSheetPresentationLine['presentation'];
+        presentationKg: number;
+        units?: number;
+        unitRate?: number;
+        packagingUnitCost?: number;
+      }[];
+    };
+    commitmentReference?: string;
+    operatorNotes?: string;
+  }) {
+    try {
+      const res = await firstValueFrom<ProductionLotStructure>(
+        this.http.post<ProductionLotStructure>('/api/production-lot-structures', data)
+      );
+      this.showToast(`Estructura del lote ${res.lotNumber} registrada. Ahora puede cargar la producción.`);
+      await this.refreshAllData();
+      return res;
+    } catch (err: unknown) {
+      this.showToast(
+        this.apiErrorMessage(err, 'Error al crear la estructura del lote'),
+        'error'
+      );
+      throw err;
+    }
+  }
+
+  public async updateLotStructure(
+    structureId: string,
+    data: Parameters<ErpApiService['createLotStructure']>[0]
+  ) {
+    try {
+      const res = await firstValueFrom<ProductionLotStructure>(
+        this.http.put<ProductionLotStructure>(
+          `/api/production-lot-structures/${structureId}`,
+          data
+        )
+      );
+      this.showToast(`Estructura del lote ${res.lotNumber} actualizada.`);
+      await this.refreshAllData();
+      return res;
+    } catch (err: unknown) {
+      this.showToast(
+        this.apiErrorMessage(err, 'Error al actualizar la estructura del lote'),
+        'error'
+      );
+      throw err;
+    }
+  }
+
   public async createManualSheetProductionOrder(data: {
+    lotStructureId: string;
     lotNumber: string;
     productionDate: string;
     ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
@@ -2197,14 +2265,14 @@ export class ErpApiService {
     }
   }
 
-  /** Guarda el borrador editable de apertura #13 (USD/Bs con tasa por línea). */
+  /** Guarda la referencia editable de apertura #13 (USD/Bs con tasa por línea). */
   public async updateAccountingOpening(data: AccountingOpeningPayload) {
     try {
       const res = await firstValueFrom(
         this.http.patch<AccountingOpeningDraft>('/api/accounting/opening', data)
       );
       this.accountingOpening.set(res);
-      this.showToast('Borrador de apertura #13 actualizado; el asiento sigue provisional.');
+      this.showToast('Referencia de apertura #13 actualizada; el asiento sigue sin autorizar.');
       await this.refreshAllData();
       return res;
     } catch (err: unknown) {
@@ -2213,14 +2281,14 @@ export class ErpApiService {
     }
   }
 
-  /** Registra un ajuste financiero que suma al cuadre y al asiento borrador. */
+  /** Registra un ajuste financiero que suma al cuadre y al asiento propuesto. */
   public async recordOpeningAdjustment(data: OpeningAdjustmentPayload) {
     try {
       const res = await firstValueFrom(
         this.http.post<AccountingOpeningDraft>('/api/accounting/opening/adjustments', data)
       );
       this.accountingOpening.set(res);
-      this.showToast('Ajuste de apertura registrado en el borrador #13.');
+      this.showToast('Ajuste de apertura registrado en la referencia #13.');
       await this.refreshAllData();
       return res;
     } catch (err: unknown) {
@@ -2235,7 +2303,6 @@ export class ErpApiService {
     sourceType?: AccountingEntry['sourceType'];
     sourceId?: string;
     exchangeRateUsed?: number;
-    status?: 'borrador' | 'confirmado';
     lines: {accountCode: string; debit?: number; credit?: number; memo?: string}[];
   }) {
     try {
@@ -2258,7 +2325,7 @@ export class ErpApiService {
         this.http.post<AccountingEntry>(`/api/accounting/entries/${id}/confirm`, {})
       );
       this.accountingEntries.update((list) => list.map((entry) => entry.id === id ? res : entry));
-      this.showToast(`Asiento ${res.entryNumber} confirmado.`);
+      this.showToast(`Asiento ${res.entryNumber} aprobado.`);
       await this.refreshAllData();
       return res;
     } catch (err: unknown) {
@@ -2446,6 +2513,7 @@ export class ErpApiService {
       reference: string;
       amountUsd?: number;
       exchangeRateUsed?: number;
+      paidAt?: string;
     }
   ): Promise<{payable: Payable; payment: PayablePayment; expense?: Expense}> {
     try {

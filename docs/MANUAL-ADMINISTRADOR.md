@@ -565,7 +565,7 @@ node -e "const D=require('better-sqlite3');const d=new D('data/mermelada.db',{re
 Resultado esperado: versión `14` y 35 cuentas (`is_system=1`).
 
 **API y RBAC.** El módulo top-level `accounting` se protege con RBAC propio;
-admin/master tienen todos los permisos. Confirmar/anular asientos y
+admin/master tienen todos los permisos. Aprobar/anular asientos y
 cerrar/reabrir períodos están restringidos a esos roles. Las rutas
 `/api/payables*` siguen protegidas por `expenses` y no cambiaron. Los 9 paths y
 los esquemas `Account`, `AccountInput`, `AccountingEntry`,
@@ -575,9 +575,12 @@ los esquemas `Account`, `AccountInput`, `AccountingEntry`,
 
 **Reglas de asientos.** Todo asiento debe estar balanceado; las líneas no
 pueden tener débito y crédito a la vez y deben referirse a cuentas activas. Los
-asientos automáticos usan `sourceType + sourceId` como clave de idempotencia y
-se confirman solos. Un período cerrado bloquea nuevos asientos de ese mes;
-solo admin/master puede reabrirlo. La anulación conserva auditoría con motivo.
+asientos propuestos usan `sourceType + sourceId` como clave de idempotencia y
+nacen en `borrador` (preaprobación): no suman a saldos, libros ni estados
+financieros. Solo admin/master puede aprobarlos de forma explícita desde
+Contabilidad; la aprobación queda auditada con el usuario responsable. Un
+período cerrado bloquea nuevos asientos de ese mes; solo admin/master puede
+reabrirlo. La anulación conserva auditoría con motivo.
 
 **Verificación de la Fase 1:** `npm run build`, `npm run lint`,
 `npm test -- --watch=false` (74/74), `npm run test:server` (415/415), verificación

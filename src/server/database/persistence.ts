@@ -224,6 +224,15 @@ function migrate(db: SqliteDatabase): void {
       total_cost REAL NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS production_lot_structures (
+      id TEXT PRIMARY KEY,
+      lot_number TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'activa',
+      structure_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS customers (
       id TEXT PRIMARY KEY,
       business_name TEXT NOT NULL,
@@ -807,6 +816,7 @@ function migrate(db: SqliteDatabase): void {
 
     CREATE INDEX IF NOT EXISTS idx_recipe_items_recipe ON recipe_items(recipe_id);
     CREATE INDEX IF NOT EXISTS idx_production_materials_order ON production_order_materials(order_id);
+    CREATE INDEX IF NOT EXISTS idx_lot_structures_status ON production_lot_structures(status);
     CREATE INDEX IF NOT EXISTS idx_sales_items_order ON sales_order_items(order_id);
     CREATE INDEX IF NOT EXISTS idx_delivery_items_note ON delivery_note_items(note_id);
     CREATE INDEX IF NOT EXISTS idx_payroll_payments_week ON payroll_payments(week_id);

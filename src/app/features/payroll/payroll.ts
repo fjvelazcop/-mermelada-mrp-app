@@ -482,7 +482,9 @@ export class PayrollComponent {
       ];
     });
 
-    exportToExcel(`nomina_semanal_${new Date().toISOString().slice(0, 10)}.xls`, 'Nómina Semanal', headers, rows);
+    exportToExcel(`nomina_semanal_${new Date().toISOString().slice(0, 10)}.xls`, 'Nómina Semanal', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportPayrollPdf() {
@@ -507,11 +509,12 @@ export class PayrollComponent {
       formatVeNumber(w.fixedAbsorptionCost * mult, 2),
     ]);
 
-    void exportToPdf(
-      'Control de Nómina Semanal y Análisis de Semanas Inactivas',
-      `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia: Bs. ${formatVeNumber(rate, 2)}`,
+    void exportToPdf({
+      title: 'Control de Nómina Semanal y Análisis de Semanas Inactivas',
+      subtitle: `Moneda: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia: Bs. ${formatVeNumber(rate, 2)}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 }

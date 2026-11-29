@@ -248,8 +248,10 @@ export class AccountsReceivableComponent {
     }`;
     const settings = this.api.fiscalSettings();
     const metadata = {
-      empresa: settings?.companyName || 'Mermeladas Artesanales del Valle C.A.',
-      rif: settings?.companyTaxId || '',
+      fiscal: settings,
+      empresa: settings?.companyName,
+      rif: settings?.companyTaxId,
+      direccionFiscal: settings?.fiscalAddress,
       fecha: this.reportDate,
       tasaCambio: formatVeNumber(this.api.exchangeRates()?.currentUsd || 48.35),
       moneda: 'USD / Bs.',
@@ -270,6 +272,8 @@ export class AccountsReceivableComponent {
       subtitle: `Saldo pendiente por cliente al ${this.reportDate}`,
       empresa: metadata.empresa,
       rif: metadata.rif,
+      fiscal: settings,
+      fiscalAddress: metadata.direccionFiscal,
       exchangeRateUsed: this.api.exchangeRates()?.currentUsd || 48.35,
       currencyLabel: 'USD',
       headers,

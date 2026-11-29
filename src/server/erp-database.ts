@@ -8,6 +8,7 @@ import {
   InventoryMovement,
   FinishedGood,
   RecipeBOM,
+  ProductionLotStructure,
   ProductionOrder,
   ProductionOrderFormula,
   ProductionMarmitaSheetRow,
@@ -101,6 +102,7 @@ export interface DatabaseState {
   finishedGoods: FinishedGood[];
   recipes: RecipeBOM[];
   productionOrders: ProductionOrder[];
+  lotStructures: ProductionLotStructure[];
   customers: Customer[];
   salesOrders: SalesOrder[];
   supplierTypes: SupplierTypeConfig[];
@@ -2096,6 +2098,7 @@ export function createInitialDatabase(): DatabaseState {
     finishedGoods,
     recipes,
     productionOrders,
+    lotStructures: [],
     customers,
     salesOrders,
     supplierTypes: DEFAULT_SUPPLIER_TYPES.map((value) => ({ ...value })),
@@ -2135,6 +2138,7 @@ export class ErpDatabase {
     if (persisted) {
       this.state = {
         ...persisted,
+        lotStructures: persisted.lotStructures || [],
         presentationTypes:
           persisted.presentationTypes?.length > 0
             ? persisted.presentationTypes
@@ -2219,6 +2223,7 @@ export class ErpDatabase {
           fiscalObligationHistory: legacy.fiscalObligationHistory || [],
           fiscalAdjustmentNotes: legacy.fiscalAdjustmentNotes || [],
           fiscalPeriodClosures: legacy.fiscalPeriodClosures || [],
+          lotStructures: legacy.lotStructures || [],
           payables: legacy.payables || [],
           payablePayments: legacy.payablePayments || [],
           accounts:
@@ -2453,6 +2458,7 @@ export class ErpDatabase {
     const updated = { ...previous, ...updates };
     this.state.finishedGoods[idx] = updated;
     const priceLabels: Record<string, string> = {
+      baseCost: 'costo base',
       suggestedWholesalePrice: 'precio mayorista',
       suggestedRetailPrice: 'precio detal',
       suggestedSpecialPrice: 'precio especial',
@@ -2528,6 +2534,306 @@ export class ErpDatabase {
   // --- PRODUCTION ORDERS (MTO) ---
   public getProductionOrders(): ProductionOrder[] {
     return this.state.productionOrders;
+  }
+
+  // --- PRODUCTION LOT STRUCTURES (PASO 1) ---
+  public getLotStructures(): ProductionLotStructure[] {
+    if (!this.state.lotStructures) this.state.lotStructures = [];
+    return this.state.lotStructures;
+  }
+
+  private normalizeLotStructureData(input: {
+    lotNumber: string;
+    productionDate: string;
+    ingredientMaterialIds?: ManualSheetIngredientMaterialIds;
+    marmitas: ProductionMarmitaSheetRow[];
+    packaging: {
+      presentationKg: number;
+      cunetes: number;
+      cajas: number;
+      rendimiento?: number;
+      presentations?: ProductionSheetPresentationLine[];
+    };
+    commitmentReference?: string;
+    operatorNotes?: string;
+  }): Pick<
+    ProductionLotStructure,
+    | 'lotNumber'
+    | 'productionDate'
+    | 'ingredientMaterialIds'
+    | 'marmitas'
+    | 'packaging'
+    | 'commitmentReference'
+    | 'operatorNotes'
+  > {
+    const lotNumber = String(input.lotNumber || '').trim();
+    if (!lotNumber) throw new Error('El número de lote es obligatorio');
+
+    const yieldPercent = this.round(input.packaging.rendimiento ?? 88.6, 2);
+    if (!Number.isFinite(yieldPercent) || yieldPercent <= 0 || yieldPercent > 100) {
+      throw new Error('El rendimiento debe ser mayor que cero y menor o igual a 100');
+    }
+    const yieldRate = yieldPercent / 100;
+    const presentationKg = this.round(input.packaging.presentationKg, 4);
+    const presentations = input.packaging.presentations?.map((line) => ({
+      id: String(line.id),
+      label: line.label || String(line.presentation),
+      presentation: presentationTypeForCode(line.presentation),
+      presentationKg: this.round(line.presentationKg, 4),
+      // Recalculado desde las seis marmitas para que la estructura y la planilla
+      // heredada cuadren exactamente.
+      units: 0,
+      unitRate: line.unitRate === undefined ? undefined : this.round(line.unitRate, 4),
+      packagingUnitCost:
+        line.packagingUnitCost === undefined
+          ? undefined
+          : this.round(line.packagingUnitCost, 4),
+    }));
+    const multiPresentation = Boolean(presentations && presentations.length > 1);
+
+    const marmitas = [...(input.marmitas || [])]
+      .sort((a, b) => Number(a.number) - Number(b.number))
+      .map((row) => {
+        const guavaKg = this.round(row.guavaKg, 4);
+        const sugarKg = this.round(row.sugarKg, 4);
+        const starchKg = this.round(row.starchKg, 4);
+        const chemicalG = this.round(row.chemicalG, 4);
+        const acidG = this.round(row.acidG, 4);
+        const ingredientMassKg = this.round(
+          guavaKg + sugarKg + starchKg + chemicalG / 1000 + acidG / 1000,
+          4
+        );
+        const suppliedTotalKg = this.round(row.totalKg, 4);
+        const totalKg =
+          suppliedTotalKg > 0
+            ? suppliedTotalKg
+            : ingredientMassKg > 0
+              ? this.round(ingredientMassKg * yieldRate, 2)
+              : 0;
+        const suppliedUnits = this.round(row.obtainedUnits, 4);
+        const captured = (row.presentationUnits || []).map((item) => ({
+          presentationId: String(item.presentationId),
+          units: Math.max(0, this.round(item.units, 4)),
+        }));
+        let obtainedUnits: number;
+        let presentationUnits: { presentationId: string; units: number }[];
+        if (presentations?.length) {
+          const provided = new Map(captured.map((item) => [item.presentationId, item.units]));
+          const unitsByLine = presentations.map((def) => {
+            const value = provided.get(def.id);
+            if (value !== undefined) return value;
+            if (!multiPresentation && totalKg > 0 && def.presentationKg > 0) {
+              return this.round(totalKg / def.presentationKg, 2);
+            }
+            return 0;
+          });
+          obtainedUnits = this.round(unitsByLine.reduce((sum, value) => sum + value, 0), 4);
+          presentationUnits = presentations.map((def, index) => ({
+            presentationId: def.id,
+            units: unitsByLine[index],
+          }));
+          presentations.forEach((line, index) => {
+            line.units = this.round(line.units + unitsByLine[index], 4);
+          });
+        } else {
+          obtainedUnits =
+            suppliedUnits > 0 || totalKg <= 0 || presentationKg <= 0
+              ? suppliedUnits
+              : this.round(totalKg / presentationKg, 2);
+          presentationUnits = captured;
+        }
+        return {
+          number: Number(row.number),
+          basketsBase: this.round(row.basketsBase, 4),
+          guavaKg,
+          sugarKg,
+          starchKg,
+          chemicalG,
+          acidG,
+          waterGasOil: this.round(row.waterGasOil, 4),
+          finishedAt: row.finishedAt || '',
+          obtainedUnits,
+          totalKg,
+          reprocess: Boolean(row.reprocess),
+          presentationUnits,
+        };
+      });
+    if (marmitas.length !== 6) {
+      throw new Error('La estructura debe contener exactamente seis marmitas');
+    }
+    const invalid = marmitas.find((row) =>
+      [
+        row.basketsBase,
+        row.guavaKg,
+        row.sugarKg,
+        row.starchKg,
+        row.chemicalG,
+        row.acidG,
+        row.waterGasOil,
+        row.obtainedUnits,
+        row.totalKg,
+      ].some((value) => !Number.isFinite(value) || value < 0)
+    );
+    if (invalid) {
+      throw new Error(
+        `La marmita ${invalid.number} contiene valores inválidos. Use números no negativos.`
+      );
+    }
+
+    const packaging = {
+      presentationKg,
+      cunetes: this.round(input.packaging.cunetes, 4),
+      cajas: this.round(input.packaging.cajas, 4),
+      // La estructura no fija tarifas: la planilla las recalcula con las
+      // tarifas vigentes en el momento de cargar la producción.
+      cuneteUnitRate: 0,
+      cajaUnitRate: 0,
+      cunetePackagingUnitCost: 0,
+      cajaPackagingUnitCost: 0,
+      rendimiento: yieldPercent,
+      presentations,
+    };
+
+    const capturedUnits = presentations?.length
+      ? presentations.reduce((sum, line) => sum + line.units, 0)
+      : marmitas.reduce((sum, row) => sum + row.obtainedUnits, 0);
+    if (capturedUnits <= 0) {
+      throw new Error(
+        'La estructura debe registrar al menos una unidad producida en las presentaciones.'
+      );
+    }
+
+    return {
+      lotNumber,
+      productionDate: input.productionDate,
+      ingredientMaterialIds: input.ingredientMaterialIds,
+      marmitas,
+      packaging,
+      commitmentReference: input.commitmentReference,
+      operatorNotes: input.operatorNotes,
+    };
+  }
+
+  public createLotStructure(
+    input: Parameters<ErpDatabase['normalizeLotStructureData']>[0],
+    actorInput?: { userId?: string; userName?: string; userRole?: string }
+  ): ProductionLotStructure {
+    const actor = this.manualOrderActor(actorInput);
+    const data = this.normalizeLotStructureData(input);
+    const duplicate = this.getLotStructures().find(
+      (entry) => entry.lotNumber === data.lotNumber
+    );
+    if (duplicate) {
+      throw new Error(
+        `Ya existe la estructura del lote ${data.lotNumber}. Edítela en lugar de crear otra.`
+      );
+    }
+    const existingOrder = this.state.productionOrders.find(
+      (order) =>
+        order.mode === 'manual' &&
+        order.lotNumber === data.lotNumber &&
+        order.status !== 'anulada'
+    );
+    if (existingOrder) {
+      throw new Error(
+        `El lote ${data.lotNumber} ya tiene la orden ${existingOrder.orderNumber}. Anúlela antes de redefinir la estructura.`
+      );
+    }
+
+    const now = new Date().toISOString();
+    const structure: ProductionLotStructure = {
+      ...data,
+      id: `lot-str-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      status: 'activa',
+      createdAt: now,
+      createdBy: actor.userName,
+      updatedAt: now,
+      updatedBy: actor.userName,
+    };
+    this.getLotStructures().unshift(structure);
+    this.addAuditLog({
+      module: 'produccion',
+      actionType: 'estructura_lote_creada',
+      title: `Estructura del lote ${structure.lotNumber} creada`,
+      description:
+        'Paso 1 del flujo de producción. La estructura queda registrada sin descontar inventario, crear movimientos ni generar asientos.',
+      userId: actor.userId,
+      userName: actor.userName,
+      userRole: actor.userRole,
+      severity: 'info',
+      details: {
+        targetId: structure.id,
+        targetCode: structure.lotNumber,
+        marmitas: structure.marmitas.length,
+        presentations: structure.packaging.presentations?.length ?? 1,
+      },
+    });
+    return structure;
+  }
+
+  public updateLotStructure(
+    structureId: string,
+    input: Parameters<ErpDatabase['normalizeLotStructureData']>[0],
+    actorInput?: { userId?: string; userName?: string; userRole?: string }
+  ): ProductionLotStructure {
+    const actor = this.manualOrderActor(actorInput);
+    const structure = this.getLotStructures().find((entry) => entry.id === structureId);
+    if (!structure) throw new Error('Estructura del lote no encontrada');
+    if (structure.status === 'vinculada') {
+      throw new Error(
+        `La estructura del lote ${structure.lotNumber} ya está vinculada a una producción. Anule la orden antes de editarla.`
+      );
+    }
+    const data = this.normalizeLotStructureData(input);
+    const duplicate = this.getLotStructures().find(
+      (entry) => entry.id !== structureId && entry.lotNumber === data.lotNumber
+    );
+    if (duplicate) {
+      throw new Error(`Ya existe la estructura del lote ${data.lotNumber}`);
+    }
+
+    Object.assign(structure, data, {
+      updatedAt: new Date().toISOString(),
+      updatedBy: actor.userName,
+    });
+    this.addAuditLog({
+      module: 'produccion',
+      actionType: 'estructura_lote_actualizada',
+      title: `Estructura del lote ${structure.lotNumber} actualizada`,
+      description:
+        'Se actualizó la estructura base antes de registrar la producción; la orden vinculada aún no existe.',
+      userId: actor.userId,
+      userName: actor.userName,
+      userRole: actor.userRole,
+      severity: 'info',
+      details: {
+        targetId: structure.id,
+        targetCode: structure.lotNumber,
+      },
+    });
+    return structure;
+  }
+
+  private releaseLotStructureForOrder(order: ProductionOrder): void {
+    const structureId = order.manualSheet?.sourceLotStructureId;
+    if (!structureId) return;
+    const structure = this.getLotStructures().find((entry) => entry.id === structureId);
+    if (structure) {
+      structure.status = 'activa';
+      structure.linkedOrderId = undefined;
+      structure.linkedOrderNumber = undefined;
+      structure.updatedAt = new Date().toISOString();
+    }
+  }
+
+  private linkLotStructureToOrder(
+    structure: ProductionLotStructure,
+    order: ProductionOrder
+  ): void {
+    structure.status = 'vinculada';
+    structure.linkedOrderId = order.id;
+    structure.linkedOrderNumber = order.orderNumber;
+    structure.updatedAt = new Date().toISOString();
   }
 
   public createProductionOrder(orderData: {
@@ -3100,6 +3406,7 @@ export class ErpDatabase {
       );
     }
 
+    this.releaseLotStructureForOrder(order);
     this.state.productionOrders.splice(index, 1);
     this.addAuditLog({
       module: 'produccion',
@@ -3424,6 +3731,7 @@ export class ErpDatabase {
     order.status = 'anulada';
     order.annulledBy = actor.userName;
     order.annulledAt = new Date().toISOString();
+    this.releaseLotStructureForOrder(order);
 
     this.addAuditLog({
       module: 'produccion',
@@ -3625,6 +3933,8 @@ export class ErpDatabase {
       };
       commitmentReference?: string;
       operatorNotes?: string;
+      lotStructureId?: string;
+      sourceLotNumber?: string;
     },
     actor: { userId: string; userName: string; userRole: string }
   ): ProductionOrder {
@@ -3843,15 +4153,19 @@ export class ErpDatabase {
       }
     );
 
-    const presentationUnitTotals = presentationDefs.map((def, index) => {
+    const presentationUnitTotals = presentationDefs.map((def) => {
       if (!hasPresentationLines) {
         return { def, units: def.suppliedUnits };
       }
+      // Sincronizar por presentationId, no por posición: reordenar o quitar una
+      // presentación no debe cruzar las unidades capturadas entre envases.
       const fromRows = this.round(
-        marmitas.reduce(
-          (sum, row) => sum + (row.presentationUnits?.[index]?.units ?? 0),
-          0
-        ),
+        marmitas.reduce((sum, row) => {
+          const match = row.presentationUnits?.find(
+            (item) => item.presentationId === def.id
+          );
+          return sum + (match?.units ?? 0);
+        }, 0),
         4
       );
       return { def, units: fromRows > 0 ? fromRows : def.suppliedUnits };
@@ -4062,10 +4376,10 @@ export class ErpDatabase {
     const presentationCosts: ProductionSheetPresentationCost[] =
       presentationUnitTotals.map(({ def, units }) => {
         const packagingUnitCost = packagingUnitCosts.get(def.id) ?? 0;
-        let unitRate =
-          def.suppliedUnitRate > 0
-            ? def.suppliedUnitRate
-            : this.presentationUnitRate(def.presentation);
+        // La tarifa canónica es el `baseCost` del producto terminado en BD.
+        // El valor enviado por el cliente se ignora: sincronizar planillas con
+        // tarifas viejas dejaría una valoración distinta a la del catálogo.
+        let unitRate = this.presentationUnitRate(def.presentation);
         if (unitRate <= 0) {
           unitRate = this.round(
             inputCostPerKg * def.presentationKg + packagingUnitCost,
@@ -4157,6 +4471,8 @@ export class ErpDatabase {
       mode: 'manual',
       manualSheet: {
         productionDate: input.productionDate,
+        sourceLotStructureId: input.lotStructureId,
+        sourceLotNumber: input.sourceLotNumber || input.lotNumber,
         ingredientMaterialIds: input.ingredientMaterialIds,
         marmitas,
         packaging: {
@@ -4230,12 +4546,46 @@ export class ErpDatabase {
       };
       commitmentReference?: string;
       operatorNotes?: string;
+      lotStructureId: string;
       processImmediately?: boolean;
     },
     actorInput?: { userId?: string; userName?: string; userRole?: string }
   ): ProductionOrder {
     const actor = this.manualOrderActor(actorInput);
-    const order = this.buildManualSheetOrderData(input, actor);
+    const structure = this.getLotStructures().find(
+      (entry) => entry.id === input.lotStructureId
+    );
+    if (!structure) {
+      throw new Error(
+        'Debe crear la estructura del lote (Paso 1) antes de registrar la producción.'
+      );
+    }
+    if (structure.status !== 'activa') {
+      throw new Error(
+        `La estructura del lote ${structure.lotNumber} ya está vinculada a la orden ${structure.linkedOrderNumber || 'correspondiente'}. Anúlela antes de volver a cargarla.`
+      );
+    }
+    if (structure.lotNumber !== input.lotNumber) {
+      throw new Error(
+        `El lote indicado (${input.lotNumber}) no coincide con la estructura seleccionada (${structure.lotNumber}).`
+      );
+    }
+
+    // La estructura es la fuente de verdad: la planilla se alimenta de ella,
+    // sin reingresar marmitas, presentaciones ni insumos.
+    const resolvedInput = {
+      ...input,
+      lotNumber: structure.lotNumber,
+      productionDate: structure.productionDate,
+      ingredientMaterialIds: structure.ingredientMaterialIds,
+      marmitas: structure.marmitas,
+      packaging: structure.packaging,
+      commitmentReference: structure.commitmentReference,
+      operatorNotes: structure.operatorNotes,
+      lotStructureId: structure.id,
+      sourceLotNumber: structure.lotNumber,
+    };
+    const order = this.buildManualSheetOrderData(resolvedInput, actor);
 
     this.state.productionOrders.unshift(order);
 
@@ -4254,7 +4604,7 @@ export class ErpDatabase {
           module: 'produccion',
           actionType: 'orden_manual_creada',
           title: `Planilla manual ${order.orderNumber} registrada`,
-          description: `Lote ${order.lotNumber}: ${order.manualSheet?.packaging.cunetes ?? 0} cuñete(s), ${order.manualSheet?.packaging.cajas ?? 0} caja(s). Insumos y empaques descontados en la misma operación.`,
+          description: `Lote ${order.lotNumber} desde estructura ${structure.lotNumber}: ${order.manualSheet?.packaging.cunetes ?? 0} cuñete(s), ${order.manualSheet?.packaging.cajas ?? 0} caja(s). Insumos y empaques descontados en la misma operación.`,
           userId: actor.userId,
           userName: actor.userName,
           userRole: actor.userRole,
@@ -4267,6 +4617,7 @@ export class ErpDatabase {
             costUsd: order.totalProductionCost,
           },
         });
+        this.linkLotStructureToOrder(structure, processed.order);
         return processed.order;
       } catch (err) {
         const index = this.state.productionOrders.findIndex(
@@ -4281,7 +4632,7 @@ export class ErpDatabase {
       module: 'produccion',
       actionType: 'orden_manual_creada',
       title: `Planilla manual ${order.orderNumber} creada en borrador`,
-      description: `Se registró la planilla del lote ${order.lotNumber} con ${order.manualSheet?.marmitas.length ?? 0} marmitas y ${order.targetUnits} unidades proyectadas.`,
+      description: `Se registró la planilla del lote ${order.lotNumber} desde la estructura base con ${order.manualSheet?.marmitas.length ?? 0} marmitas y ${order.targetUnits} unidades proyectadas.`,
       userId: actor.userId,
       userName: actor.userName,
       userRole: actor.userRole,
@@ -4292,8 +4643,10 @@ export class ErpDatabase {
         lotNumber: order.lotNumber,
         totalUnits: order.targetUnits,
         costUsd: order.totalProductionCost,
+        sourceLotStructureId: structure.id,
       },
     });
+    this.linkLotStructureToOrder(structure, order);
 
     return order;
   }
@@ -7626,6 +7979,7 @@ export class ErpDatabase {
       reference: string;
       amountUsd?: number;
       exchangeRateUsed?: number;
+      paidAt?: string;
     },
     actorInput?: { userId?: string; userName?: string; userRole?: string }
   ): { payable: Payable; payment: PayablePayment; expense?: Expense } {
@@ -7661,6 +8015,18 @@ export class ErpDatabase {
       throw new Error(`El monto supera el saldo pendiente ($${balance.balanceUsd.toFixed(2)})`);
     }
 
+    // La fecha capturada manda: se usa en el pago, en el egreso generado y en
+    // el asiento automático (siempre en borrador). Sin fecha válida se mantiene
+    // el comportamiento anterior de "hoy" para clientes legacy.
+    const requestedDate = String(data.paidAt || '').slice(0, 10);
+    const requestedDateTime = new Date(`${requestedDate}T00:00:00.000Z`);
+    const paidAt =
+      /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+      !Number.isNaN(requestedDateTime.getTime()) &&
+      requestedDateTime.toISOString().slice(0, 10) === requestedDate
+        ? requestedDateTime.toISOString()
+        : new Date().toISOString();
+
     const fullyPaid = balance.balanceUsd - amountUsd <= 0.01;
     let expense: Expense | undefined;
     if (fullyPaid && !payable.expenseId) {
@@ -7670,7 +8036,7 @@ export class ErpDatabase {
       const taxAmountUsd = Number(payable.taxAmountUsd) || 0;
       const taxRatePercent = this.state.fiscalSettings?.taxRatePercent;
       expense = this.addExpense({
-        date: new Date().toISOString().slice(0, 10),
+        date: paidAt.slice(0, 10),
         concept: `Pago de factura ${payable.invoiceNumber} · ${payable.supplierName}`,
         category: payable.category || 'otros',
         categoryLabel: category?.name || payable.category || 'Otros',
@@ -7710,7 +8076,7 @@ export class ErpDatabase {
       amountUsd,
       amountBs: Number((amountUsd * rate).toFixed(2)),
       exchangeRateUsed: rate,
-      paidAt: new Date().toISOString(),
+      paidAt,
       paidBy: actor.userName,
     };
     if (!this.state.payablePayments) this.state.payablePayments = [];
@@ -7960,7 +8326,7 @@ export class ErpDatabase {
         ?.status === 'cerrado';
     const entryDate = cutoffClosed ? today : validCutoff;
     const cutoffLabel = opening.cutoffDate || 'fecha de corte pendiente';
-    const description = `Asiento de apertura provisional #13 · Corte ${cutoffLabel}`;
+    const description = `Asiento de apertura propuesto #13 · Corte ${cutoffLabel}`;
     const fallbackRate = this.state.exchangeRates?.currentUsd || 48.35;
     let entry = opening.openingEntryId
       ? this.getAccountingEntry(opening.openingEntryId)
@@ -7978,7 +8344,6 @@ export class ErpDatabase {
           description,
           sourceType: 'apertura',
           sourceId: opening.id,
-          status: 'borrador',
           allowUnbalanced: true,
           exchangeRateUsed: fallbackRate,
           lines: reconciliation.entryLines,
@@ -8029,7 +8394,7 @@ export class ErpDatabase {
     this.addAuditLog({
       module: 'contabilidad',
       actionType: 'apertura_actualizada',
-      title: 'Borrador de apertura #13 actualizado',
+      title: 'Referencia de apertura #13 actualizada',
       description: `Corte ${opening.cutoffDate || 'pendiente'} · asiento ${opening.status}/${opening.postingStatus}`,
       userId: actor.userId,
       userName: actor.userName,
@@ -8206,7 +8571,7 @@ export class ErpDatabase {
       title: `Cuenta contable actualizada: ${account.code}`,
       description:
         updates.referenceBalanceUsd !== undefined
-          ? `${account.code} · ${account.name} · saldo provisional $${updates.referenceBalanceUsd.toFixed(2)}`
+          ? `${account.code} · ${account.name} · saldo de referencia $${updates.referenceBalanceUsd.toFixed(2)}`
           : `${account.code} · ${account.name}`,
       userId: actor.userId,
       userName: actor.userName,
@@ -8470,7 +8835,6 @@ export class ErpDatabase {
       sourceType?: AccountingEntrySource;
       sourceId?: string;
       exchangeRateUsed?: number;
-      status?: 'borrador' | 'confirmado';
       allowUnbalanced?: boolean;
       lines: {accountCode: string; debit?: number; credit?: number; memo?: string}[];
     },
@@ -8487,9 +8851,7 @@ export class ErpDatabase {
       throw new Error(`El período ${periodKey} está cerrado`);
     }
     const isDraftOpening =
-      data.allowUnbalanced === true &&
-      data.sourceType === 'apertura' &&
-      data.status !== 'confirmado';
+      data.allowUnbalanced === true && data.sourceType === 'apertura';
     if (!data.lines || data.lines.length < (isDraftOpening ? 0 : 2)) {
       throw new Error('El asiento requiere al menos dos líneas contables');
     }
@@ -8526,7 +8888,9 @@ export class ErpDatabase {
       entry.entryNumber.startsWith(`AS-${year}-`)
     ).length + 1;
     const now = new Date().toISOString();
-    const status = data.status === 'confirmado' ? 'confirmado' : 'borrador';
+    // Toda alta nace en preaprobación. El único tránsito a `confirmado` es
+    // confirmAccountingEntry(), explícito y auditado.
+    const status = 'borrador' as const;
     const entry: AccountingEntry = {
       id: `as-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
       entryNumber: `AS-${year}-${String(count).padStart(4, '0')}`,
@@ -8544,14 +8908,14 @@ export class ErpDatabase {
       createdBy: actor.userName,
       createdAt: now,
       updatedAt: now,
-      confirmedAt: status === 'confirmado' ? now : undefined,
+      confirmedAt: undefined,
     };
     this.state.accountingEntries.push(entry);
     this.rechainAccountingEntries();
     this.addAuditLog({
       module: 'contabilidad',
-      actionType: status === 'confirmado' ? 'asiento_automatico' : 'asiento_creado',
-      title: `Asiento ${status === 'confirmado' ? 'confirmado' : 'creado'}: ${entry.entryNumber}`,
+      actionType: 'asiento_creado',
+      title: `Asiento creado en preaprobación: ${entry.entryNumber}`,
       description: entry.description,
       userId: actor.userId,
       userName: actor.userName,
@@ -8578,6 +8942,12 @@ export class ErpDatabase {
       throw new Error(`El período ${entry.periodKey} está cerrado`);
     }
     if (entry.status !== 'borrador') return entry;
+    if (!actorInput?.userId?.trim()) {
+      throw new Error('La aprobación explícita requiere un usuario responsable');
+    }
+    if (!['admin', 'master'].includes(actorInput.userRole || '')) {
+      throw new Error('La aprobación del asiento requiere un rol admin o master');
+    }
     const actor = this.manualOrderActor(actorInput);
     entry.status = 'confirmado';
     entry.confirmedAt = new Date().toISOString();
@@ -8648,10 +9018,9 @@ export class ErpDatabase {
       entry.sourceType === data.sourceType && entry.sourceId === data.sourceId
     );
     if (duplicate) return duplicate;
-    return this.createAccountingEntry({
-      ...data,
-      status: 'confirmado',
-    });
+    // El origen operativo propone el asiento; NO lo aprueba. La aprobación
+    // corresponde exclusivamente a confirmAccountingEntry() desde Contabilidad.
+    return this.createAccountingEntry(data);
   }
 
   private recordAutomaticEntryForExpense(expense: Expense): void {

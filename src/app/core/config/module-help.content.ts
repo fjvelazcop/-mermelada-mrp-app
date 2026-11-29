@@ -21,7 +21,7 @@ export interface ModuleHelpContent {
 
 /** Nota vigente del cierre; se reutiliza en los módulos con impacto contable. */
 const CLOSURE_13_NOTE =
-  'El cierre #13 continúa en BORRADOR/PRUEBA – PROVISIONAL – PENDIENTE DE VALIDACIÓN CONTABLE; no activar SENIAT, v17 fiscal, retenciones ni facturación digital.';
+  'El cierre #13 opera con los criterios confirmados y el plan VEN-NIF adoptado; quedan soportes puntuales por cargar en el histórico. No activar SENIAT, v17 fiscal, retenciones ni facturación digital.';
 
 /** Contenido por defecto mientras se documenta un módulo nuevo. */
 export const GENERIC_MODULE_HELP: ModuleHelpContent = {
@@ -94,15 +94,16 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
           'Filtra por insumo u operación antes de revisar el historial; el rango de fechas usa la fecha del movimiento.',
           'Abre los movimientos de un insumo con el icono de historial y compara entradas, consumo y merma neta.',
           'Consulta el Consolidado y el Reporte Oficial: el buscador es solo visual y no modifica totales ni exportes.',
+          'En «Por insumo / agrupación» cada etiqueta o envase muestra su presentación/tamaño y cantidad en unidades; esas unidades no suman kilos pero sí valoración.',
           'Exporta el listado si tu rol tiene permiso de exportación.',
         ],
       },
       {
         title: 'Puntos de atención',
         bullets: [
-          'La CxP, los asientos automáticos y los libros usan la fecha de registro; la fecha elegida es la operativa y aparece junto a ella en el historial.',
+          'La CxP, los asientos propuestos y los libros usan la fecha de registro; la fecha elegida es la operativa y aparece junto a ella en el historial.',
           'Los movimientos conservan razón social y RIF del proveedor cuando se registran con factura.',
-          'Los asientos automáticos de inventario se confirman solos y alimentan Diario y Mayor; la presentación de libros sigue en borrador/prueba hasta validar #13.',
+          'Los asientos de inventario quedan en preaprobación y no alimentan Diario ni Mayor hasta su aprobación; los libros se generan en modo operativo y el de Inventario usa VEN-NIF de 167 cuentas (#13).',
           'El Libro de Compras se alimenta al pagar la CxP (gasto fiscalmente elegible), no al registrar la entrada.',
           CLOSURE_13_NOTE,
         ],
@@ -111,12 +112,13 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
   },
   production: {
     title: 'Producción y recetas (BOM)',
-    summary: 'Fórmulas maestras, órdenes Make-to-Order y descuento de insumos en cocción.',
+    summary: 'Estructura de lote, planilla heredada, fórmulas maestras y descuento de insumos en cocción.',
     sections: [
       {
         title: 'Qué puedes hacer',
         bullets: [
-          'Consultar la matriz de unidades por marmita y la planilla manual multipresentación.',
+          'Definir primero la estructura de un lote: fecha, insumos, seis marmitas, kilos, unidades, presentaciones y notas.',
+          'Cargar después la producción seleccionando ese mismo lote; la planilla se hereda completa sin reingresarla.',
           'Crear y ejecutar órdenes de producción con rendimiento configurable.',
           'Registrar planillas manuales sin procesar inventario cuando corresponda.',
         ],
@@ -124,16 +126,18 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
       {
         title: 'Flujo recomendado',
         bullets: [
-          'Define la presentación y revisa los rendimientos antes de guardar.',
-          'Ejecuta el lote para descontar insumos y generar el movimiento de inventario.',
-          'Consulta el detalle de la orden para ver insumos consumidos.',
+          'Paso 1 · Crear estructura de lote: capture la planilla completa; no descuenta inventario, crea movimientos ni asientos.',
+          'Paso 2 · Cargar planilla: seleccione el lote estructurado; el servidor toma esa estructura como fuente de verdad.',
+          'Paso 3 · Guardar: según su rol, la orden queda en preaprobación o procesa el descuento autorizado.',
+          'Consulte el detalle de la orden para ver insumos consumidos y el lote de origen.',
         ],
       },
       {
         title: 'Puntos de atención',
         bullets: [
+          'No se puede cargar producción sin una estructura activa previa; un lote ya vinculado debe anularse para volver a usarse.',
           'Los supervisores de planta tienen permisos reducidos sobre precios.',
-          'Las planillas manuales y los cálculos de mermelada están en modo borrador/prueba.',
+          'La cantidad capturada manda sobre la sugerencia por kilos; al cambiar presentación o peso se conservan kilos y unidades capturados.',
           CLOSURE_13_NOTE,
         ],
       },
@@ -159,6 +163,7 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
           'Elige la moneda en la barra superior.',
           'Carga un preset o ajusta los insumos y gastos según tu lote real.',
           'Revisa el rendimiento y la nómina antes de leer el precio sugerido.',
+          'Pulsa «Guardar cambios» para conservar la estructura en este navegador; «Descartar» vuelve al último guardado.',
           'Exporta el reporte detallado si tu rol tiene permiso de exportación.',
         ],
       },
@@ -168,6 +173,7 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
           'La exportación está disponible solo con el permiso costing.canExport.',
           'Los valores sin permiso de precios pueden mostrarse ocultos para ciertos roles.',
           'Los resultados apoyan la cotización; no generan asientos contables ni obligaciones fiscales.',
+          'El guardado es local al navegador: no modifica APIs, precios de producto terminado ni reglas contables/fiscales.',
           CLOSURE_13_NOTE,
         ],
       },
@@ -242,7 +248,7 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
         title: 'Puntos de atención',
         bullets: [
           'Las retenciones de IVA e ISLR están desactivadas por ser contribuyente ordinario.',
-          'Los asientos automáticos de gastos se confirman solos; la presentación de libros sigue en borrador/prueba hasta validar #13.',
+          'Los asientos de gastos quedan en preaprobación y requieren aprobación explícita; los libros se generan en modo operativo y el de Inventario usa VEN-NIF de 167 cuentas (#13).',
           CLOSURE_13_NOTE,
         ],
       },
@@ -250,26 +256,27 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
   },
   accounting: {
     title: 'Contabilidad',
-    summary: 'Plan de cuentas, asientos de doble entrada confirmados y períodos; libros en borrador/prueba hasta #13.',
+    summary: 'Plan de cuentas base y VEN-NIF, asientos de doble entrada y períodos; libros operativos.',
     sections: [
       {
         title: 'Qué puedes hacer',
         bullets: [
           'Consultar el plan base de 35 cuentas y crear cuentas adicionales con permiso, incluidas cuentas bancarias con su banco y número de cuenta.',
-          'Capturar y editar un saldo provisional por cuenta como referencia de conciliación (#13), sin generar asiento.',
-          'Gestionar la Apertura (#13): reconversión, fecha de corte, accionistas, saldos generales y por auxiliar en USD/Bs con tasa por línea, con cuadre en tiempo real y asiento siempre borrador.',
-          'Elegir la cuenta de efectivo/banco en cobros, pagos CxP, gastos y compras de inventario para los asientos automáticos.',
-          'Revisar asientos automáticos, crear asientos manuales y anular con motivo.',
-          'Generar libros y reportes en modo BORRADOR / PRUEBA.',
+          'Capturar y editar un saldo de referencia por cuenta como apoyo de conciliación (#13), sin generar asiento.',
+          'Gestionar la Apertura (#13): reconversión, fecha de corte, accionistas, saldos generales y por auxiliar en USD/Bs con tasa por línea, con cuadre en tiempo real y asiento propuesto sin autorizar.',
+          'Elegir la cuenta de efectivo/banco en cobros, pagos CxP, gastos y compras de inventario para los asientos propuestos.',
+          'Revisar y aprobar asientos propuestos, crear asientos manuales y anular con motivo.',
+          'Generar libros y reportes operativos: Inventario sobre VEN-NIF de 167 cuentas y los demás con el plan vigente.',
         ],
       },
       {
         title: 'Puntos de atención',
         bullets: [
-          'El plan de cuentas y las cuentas de control son provisionales hasta la validación contable (#13).',
-          'El saldo provisional no es saldo contable: no alimenta libros ni estados financieros; las transacciones sin cuenta elegida siguen usando Caja (1.01.01) o Bancos (1.01.02).',
-          'La apertura se guarda en borrador/provisional y su asiento no se puede confirmar sin autorización contable expresa; la cadena hash, retenciones y facturación digital permanecen apagadas.',
-          'IVA 16 %, UT Bs. 43,00 e IGTF no aplica están validados; el régimen ordinario/no SPE requiere ratificación documental con fecha del contador.',
+          'El plan vigente y las cuentas de control están en uso; la adopción formal del plan VEN-NIF se documenta en el histórico (#13).',
+          'Todo asiento se crea en preaprobación: no suma a saldos, libros ni estados financieros hasta que un rol admin/master lo aprueba desde esta vista.',
+          'El saldo de referencia no es saldo contable: no alimenta libros ni estados financieros; las transacciones sin cuenta elegida siguen usando Caja (1.01.01) o Bancos (1.01.02).',
+          'La apertura se guarda como referencia y su asiento no se puede confirmar sin autorización contable expresa; la cadena hash, retenciones y facturación digital permanecen apagadas.',
+          'IVA 16 %, UT Bs. 43,00 e IGTF no aplica están validados; el régimen ordinario/no SPE quedó adoptado el 25/11/2026 y su instrumento se carga al histórico.',
           'La tasa de los documentos es visible y editable: por defecto usa la actual o la de la fecha de guardado, con fallback a `currentUsd` si no se modifica.',
           'No hay cuenta dedicada a retenciones recibidas de clientes SPE; tampoco se han creado cuentas nuevas.',
           CLOSURE_13_NOTE,

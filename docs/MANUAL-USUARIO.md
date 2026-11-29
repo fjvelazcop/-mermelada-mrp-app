@@ -122,15 +122,23 @@ anularse; la anulación queda auditada y no borra el historial.
 
 **Planilla manual de marmitas (formato físico Lote 72).** El Administrador, el
 Master y el Supervisor de Planta pueden registrarla desde *Producción → Órdenes
-Manuales de Producción*. Solo el Administrador y el Master pueden editarla,
-procesarla, anularla o eliminarla:
+Manuales de Producción*. Solo el Administrador y el Master pueden procesarla,
+anularla o eliminarla. El flujo tiene tres pasos consecutivos:
 
-1. Pulse **Planilla de marmitas** e indique lote, fecha de producción y
-   referencia de compromiso.
-2. Complete las seis marmitas fijas con cestas/base, guayaba, azúcar, almidón,
-   químico (g), ácido (g), agua/gasoil, hora finalizada y marca de reproceso.
-   Justo encima de la tabla puede **discriminar el insumo concreto** para
-   almidón, químico y ácido. Por defecto se usan los insumos históricos
+1. **Paso 1 · Crear estructura de lote.** Pulse **Crear estructura de lote** e
+   indique lote, fecha de producción y referencia de compromiso. Capture aquí la
+   planilla completa: seis marmitas, insumos, presentaciones, pesos, kilos,
+   unidades y notas. Este paso **no descuenta inventario, crea movimientos ni
+   genera asientos**; solo deja definida la estructura del lote.
+2. **Paso 2 · Cargar planilla desde estructura.** Pulse **Cargar planilla** y
+   seleccione el mismo lote en el desplegable *Estructura del lote a cargar*. La
+   planilla se precarga con todos los datos de esa estructura; no vuelva a
+   capturar marmitas, presentaciones ni insumos. Para corregir la estructura,
+   edítela en el Paso 1 y vuelva a cargarla.
+3. En el Paso 1 se completan las seis marmitas fijas con cestas/base, guayaba,
+   azúcar, almidón, químico (g), ácido (g), agua/gasoil, hora finalizada y marca
+   de reproceso. Justo encima de la tabla puede **discriminar el insumo concreto**
+   para almidón, químico y ácido. Por defecto se usan los insumos históricos
    (`rm-20`, `rm-3`, `rm-4`); si elige otro del maestro, el costo y el descuento
    de stock se convierten automáticamente entre `g` y `kg`.
    **Kilos totales** se estima como *insumos (guayaba + azúcar + almidón +
@@ -138,30 +146,32 @@ procesarla, anularla o eliminarla:
    suma masa. **Cant. obtenida** se calcula como *kilos totales ÷ peso por
    envase*. Ambos valores pueden corregirse manualmente y se recalculan cuando
    cambia una base relevante.
-3. Registre cada presentación (peso por envase) y el rendimiento (%). La
+4. Registre cada presentación (peso por envase) y el rendimiento (%). La
    **matriz de unidades por marmita y presentación** permite capturar las
    unidades de cada presentación en cada marmita; una marmita puede tener varias
    presentaciones y una presentación puede producirse en varias marmitas. El
    icono de check al final de cada fila marca la **marmita activa** y resalta su
    fila en la tabla principal. La columna **Unidades** de cada presentación y la
    tabla principal quedan sincronizadas: editar en cualquiera actualiza la otra.
-4. El sistema calcula en tiempo real los totales por marmita, por presentación y
+5. El sistema calcula en tiempo real los totales por marmita, por presentación y
    el total general (unidades y kilos), el costo de insumos y empaques, el valor
    de producción con las tarifas vigentes y avisa si los kilos asignados a una
    marmita no cuadran con sus kilos estimados.
-5. Guarde la planilla. Si la registra el Administrador o el Master, la orden se
-   procesa en la misma operación y descuenta guayaba, azúcar, almidón, químicos,
-   ácidos, agua/gasoil, cuñetes y cajas; las unidades producidas quedan en
-   inventario comprometido. Si la registra el Supervisor de Planta, queda en
-   borrador para revisión.
-6. Use el icono de ojo junto al número de orden o **Ver detalle** para consultar
-   por lote las seis marmitas, los totales, los costos y la regla de valoración
-   aplicada. En las órdenes automáticas, el mismo icono abre el detalle de
-   ejecución con fórmulas, materiales consumidos y costos del lote.
+6. **Paso 3 · Guardar y procesar.** Guarde la planilla. Si la registra el
+   Administrador o el Master, la orden se procesa en la misma operación y
+   descuenta guayaba, azúcar, almidón, químicos, ácidos, agua/gasoil, cuñetes y
+   cajas; las unidades producidas quedan en inventario comprometido. Si la
+   registra el Supervisor de Planta, queda en borrador para revisión.
+7. Use el icono de ojo junto al número de orden o **Ver detalle** para consultar
+   por lote las seis marmitas, los totales, los costos, la regla de valoración
+   aplicada y la estructura de origen. En las órdenes automáticas, el mismo icono
+   abre el detalle de ejecución con fórmulas, materiales consumidos y costos del
+   lote.
 
 Un mismo lote no puede registrarse dos veces mientras la orden no esté anulada,
-lo que evita descuentos duplicados. Si falta stock o falla el guardado, no se
-crea la orden ni se altera el inventario.
+lo que evita descuentos duplicados. Una estructura ya cargada queda marcada como
+*vinculada*; al anular o eliminar la orden vuelve a estar *activa*. Si falta
+stock o falla el guardado, no se crea la orden ni se altera el inventario.
 
 La valoración usa el costo unitario vigente del producto terminado de Guayaba
 20 kg (cuñete y caja) al momento de guardar; los insumos y empaques se costean a
@@ -416,11 +426,12 @@ permiso. Cinco pestañas:
    usa el Libro de Inventario; las correlaciones de retenciones recibidas quedaron
    ratificadas (`1.1.05.03` IVA, `1.1.05.04` ISLR; respuesta 10) sin adopción
    operativa. El plan base de 35 cuentas sigue en pruebas/borradores.
-2. **Asientos / Diario:** consulta los asientos automáticos generados desde
-   ventas, cobros, egresos, pagos de CxP e inventario, y permite crear asientos
-   manuales balanceados. Un asiento con débitos distintos de créditos no puede
-   guardarse. Admin/Master pueden confirmar borradores o anular con motivo; la
-   anulación conserva el historial.
+2. **Asientos / Diario:** consulta los asientos propuestos desde ventas,
+   cobros, egresos, pagos de CxP e inventario, y permite crear asientos
+   manuales balanceados. Todo asiento nace en preaprobación (`borrador`) y no
+   suma a saldos, libros ni estados financieros. Un asiento con débitos
+   distintos de créditos no puede guardarse. Admin/Master pueden aprobar
+   borradores o anular con motivo; la anulación conserva el historial.
 3. **Libros:** genera versiones **BORRADOR / PRUEBA** de Diario, Mayor, Balance
    de comprobación, Balance General, Estado de resultados, Compras, Ventas,
    Retenciones, Caja/Banco y auxiliares CxC/CxP para el año y mes elegidos.
@@ -440,7 +451,7 @@ permiso. Cinco pestañas:
    [issue #13](https://github.com/fjvelazcop/-mermelada-mrp-app/issues/13).
 
 En **Asientos / Diario** puede exportar el libro Diario a CSV o Excel. Los
-asientos automáticos son idempotentes: un mismo origen (por ejemplo, una
+asientos propuestos son idempotentes: un mismo origen (por ejemplo, una
 entrada de inventario) genera un solo asiento aunque se sincronice varias veces.
 El detalle de columnas y encabezados está en `docs/PLANTILLAS-LIBROS.md`.
 

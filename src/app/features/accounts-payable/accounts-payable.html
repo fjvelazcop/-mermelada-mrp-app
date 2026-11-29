@@ -562,6 +562,10 @@
           <p class="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded px-2 py-1 mt-2">
             Saldo pendiente <strong>{{ outstandingFor(payable) | veCurrency: '$':2 }}</strong>
           </p>
+          <p class="text-[11px] text-stone-600 mt-1.5">
+            Saldo tras este pago <strong>{{ balanceAfterPayment(payable) | veCurrency: '$':2 }}</strong>
+            · Equivalente <strong>Bs. {{ paymentAmountBs() | veNumber:2 }}</strong>
+          </p>
         </div>
         <button (click)="closePayModal()" class="text-stone-400 hover:text-stone-700" aria-label="Cerrar">
           <mat-icon>close</mat-icon>
@@ -599,6 +603,15 @@
           </select>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="cxp-pay-date" class="block text-xs font-semibold text-stone-700 mb-1">Fecha de pago *</label>
+            <input
+              id="cxp-pay-date"
+              type="date"
+              formControlName="paidAt"
+              class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-900"
+            />
+          </div>
           <div>
             <label for="cxp-pay-method" class="block text-xs font-semibold text-stone-700 mb-1">Método de pago</label>
             <select
@@ -643,7 +656,33 @@
               class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-900"
             />
           </div>
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">Equivalente del pago</label>
+            <div class="w-full bg-stone-100 border border-stone-200 rounded-lg px-3 py-2 text-xs font-mono text-stone-900">
+              Bs. {{ paymentAmountBs() | veNumber:2 }}
+            </div>
+          </div>
         </div>
+
+        @if (paymentsFor(payable).length) {
+          <div class="border border-stone-200 rounded-xl p-3 bg-stone-50/60">
+            <h4 class="text-xs font-bold uppercase tracking-wide text-stone-600 mb-2">Abonos registrados</h4>
+            <div class="space-y-2">
+              @for (payment of paymentsFor(payable); track payment.id) {
+                <div class="flex items-start justify-between gap-3 text-[11px]">
+                  <div class="min-w-0">
+                    <p class="font-semibold text-stone-800">{{ payment.paidAt | date:'dd-MM-yyyy' }} · {{ payment.reference }}</p>
+                    <p class="text-stone-500 truncate">{{ payment.bankName }} · {{ payment.paymentMethod.replace('_', ' ') }}</p>
+                  </div>
+                  <div class="text-right font-mono whitespace-nowrap">
+                    <span class="block text-stone-900">{{ payment.amountUsd | veCurrency: '$':2 }}</span>
+                    <span class="block text-stone-500">Bs. {{ payment.amountBs | veNumber:2 }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
 
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
           <button
@@ -690,16 +729,23 @@
         <div class="bg-stone-50 border border-stone-200 rounded-lg p-3">
           <span class="text-[10px] font-bold uppercase text-stone-400 block">Total factura</span>
           <span class="text-sm font-bold font-mono text-stone-900">{{ payable.amountUsd | veCurrency: '$':2 }}</span>
+          <span class="block text-[10px] font-mono text-stone-500">Bs. {{ payable.amountBs | veNumber:2 }}</span>
         </div>
         <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
           <span class="text-[10px] font-bold uppercase text-emerald-700 block">Pagado</span>
           <span class="text-sm font-bold font-mono text-emerald-900">
             {{ payable.amountUsd - outstandingFor(payable) | veCurrency: '$':2 }}
           </span>
+          <span class="block text-[10px] font-mono text-emerald-700">
+            Bs. {{ ((payable.amountUsd - outstandingFor(payable)) * payable.exchangeRateUsed) | veNumber:2 }}
+          </span>
         </div>
         <div class="bg-rose-50 border border-rose-200 rounded-lg p-3 col-span-2">
           <span class="text-[10px] font-bold uppercase text-rose-700 block">Saldo pendiente</span>
           <span class="text-sm font-bold font-mono text-rose-900">{{ outstandingFor(payable) | veCurrency: '$':2 }}</span>
+          <span class="block text-[10px] font-mono text-rose-700">
+            Bs. {{ (outstandingFor(payable) * payable.exchangeRateUsed) | veNumber:2 }}
+          </span>
         </div>
       </div>
 

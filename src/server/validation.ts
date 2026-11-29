@@ -346,7 +346,7 @@ export const manualProductionSheetRowSchema = z.object({
     .optional(),
 });
 
-export const manualProductionSheetOrderSchema = z.object({
+const manualProductionSheetOrderBase = z.object({
   lotNumber: z.string().trim().min(1).max(80),
   productionDate: dateLike,
   ingredientMaterialIds: sheetIngredientMaterialIdsSchema,
@@ -367,6 +367,19 @@ export const manualProductionSheetOrderSchema = z.object({
   }),
   commitmentReference: z.string().trim().max(200).optional(),
   operatorNotes: z.string().max(2000).optional(),
+});
+
+/** Paso 1: define la estructura base de un lote sin contabilizar nada. */
+export const productionLotStructureSchema = manualProductionSheetOrderBase;
+
+export const productionLotStructureUpdateSchema = manualProductionSheetOrderBase.partial();
+
+/**
+ * Paso 2: toda planilla debe declarar la estructura que la alimenta. El
+ * servidor toma los datos de esa estructura como fuente de verdad.
+ */
+export const manualProductionSheetOrderSchema = manualProductionSheetOrderBase.extend({
+  lotStructureId: z.string().trim().min(1).max(200),
   processImmediately: z.boolean().optional(),
 });
 
@@ -733,6 +746,13 @@ export const payablePaymentSchema = z
     reference: z.string().trim().min(1).max(200),
     amountUsd: positive.optional(),
     exchangeRateUsed: positive.optional(),
+    // Fecha real del pago (YYYY-MM-DD). Opcional por compatibilidad con
+    // clientes anteriores: sin él se conserva la fecha del servidor.
+    paidAt: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (
@@ -753,6 +773,19 @@ export const payablePaymentSchema = z
         path: ['bankCode'],
         message: 'El código de banco no existe en el catálogo SUDEBAN',
       });
+    }
+    if (data.paidAt) {
+      const parsed = new Date(`${data.paidAt}T00:00:00.000Z`);
+      if (
+        Number.isNaN(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== data.paidAt
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['paidAt'],
+          message: 'La fecha de pago no es una fecha válida',
+        });
+      }
     }
   });
 
@@ -1343,7 +1376,8 @@ export const accountingEntrySchema = z
     sourceType: accountingEntrySourceSchema.optional(),
     sourceId: z.string().trim().max(200).optional(),
     exchangeRateUsed: positive.optional(),
-    status: z.enum(['borrador', 'confirmado']).optional(),
+    // La creación solo puede proponer; `confirmado` se alcanza por /confirm.
+    status: z.literal('borrador').optional(),
     lines: z.array(accountingEntryLineSchema).min(2).max(50),
   })
   .superRefine((data, ctx) => {

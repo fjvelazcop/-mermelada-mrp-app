@@ -1,7 +1,7 @@
 /**
  * Generación de libros contables derivados de los asientos de la Fase 1 y de
  * los movimientos operativos ya existentes (facturación, cobros, pagos y
- * gastos). Es una implementación provisional: no calcula impuestos, no define
+ * gastos). Es una implementación operativa: no calcula impuestos, no define
  * consecutivos oficiales y no sustituye la validación del contador (#13).
  *
  * Las plantillas y las referencias normativas están documentadas en
@@ -249,7 +249,7 @@ function roundRate(value: number): number {
 /**
  * Agrega el equivalente en Bs. junto a cada importe USD y dos columnas finales
  * de trazabilidad. La tasa del documento tiene prioridad; si no existe se usa
- * `currentUsd` y se marca explícitamente como referencia de borrador/prueba.
+ * `currentUsd` y se marca explícitamente como referencia operativa.
  */
 function withSecondaryCurrency(
   content: BookContent,
@@ -295,7 +295,7 @@ function withSecondaryCurrency(
     })),
     notes: [
       ...content.notes,
-      'Columnas Bs. pareadas a cada importe USD. Se usa la tasa guardada en el documento cuando existe; de lo contrario currentUsd como referencia en borradores/pruebas.',
+      'Columnas Bs. pareadas a cada importe USD. Se usa la tasa guardada en el documento cuando existe; de lo contrario currentUsd como referencia operativa.',
     ],
   };
 }
@@ -586,7 +586,7 @@ function buildBalanceGeneral(input: AccountingBookInput): {
       { label: 'Diferencia', value: round(totalActivo - totalPasivoPatrimonio) },
     ],
     notes: [
-      'Estructura provisional basada en el plan de cuentas de la Fase 1; pendiente de aprobación del contador (#13).',
+      'Estructura operativa basada en el plan de cuentas vigente; la aprobación formal se documenta en el histórico (#13).',
       'No incluye saldos iniciales manuales ni ajustes de apertura; la diferencia debe revisarse antes de presentar el libro.',
     ],
   };
@@ -640,7 +640,7 @@ function buildEstadoResultados(input: AccountingBookInput): {
     ],
     notes: [
       'Se consideran únicamente los movimientos del período; no incorpora saldos iniciales de resultados acumulados.',
-      'Clasificación provisional pendiente de validación con el contador (#13).',
+      'Clasificación operativa; su soporte documental se carga en el histórico (#13).',
     ],
   };
 }
@@ -715,7 +715,7 @@ function buildVentas(input: AccountingBookInput): BookContent {
     ],
     notes: [
       'Libro reutilizado del cierre fiscal existente; montos en USD con tasa del documento cuando está disponible.',
-      'La clasificación IVA 0%/8% es referencia provisional: se registran base imponible, exento e impuesto, pero no se calculan tasas reducidas hasta validar #13.',
+      'La clasificación IVA 0%/8% es referencia operativa: se registran base imponible, exento e impuesto, pero no se calculan tasas reducidas hasta cargar el soporte en #13.',
       'Formato y campos pendientes de validación con el contador (#13).',
     ],
   };
@@ -795,7 +795,7 @@ function buildCompras(input: AccountingBookInput): BookContent {
     ],
     notes: [
       'Incluye solo gastos marcados como elegibles para el Libro de Compras.',
-      'IVA 16% general por defecto; exento 0% para materias primas agrícolas primarias en estado natural (según aplique) y 8% solo para supuestos taxativos: referencia provisional, sin cálculo hasta validar #13.',
+      'IVA 16% general por defecto; exento 0% para materias primas agrícolas primarias en estado natural (según aplique) y 8% solo para supuestos taxativos: referencia operativa, sin cálculo hasta cargar el soporte en #13.',
       'La retención mostrada es informativa; el cálculo de retenciones permanece desactivado (#13).',
     ],
   };
@@ -804,7 +804,7 @@ function buildCompras(input: AccountingBookInput): BookContent {
 /**
  * Libro de Inventario definitivo derivado del stock operativo actual. Opera sobre
  * el plan VEN-NIF de 167 cuentas; las cuentas base 1.03.01/1.03.02 quedan como
- * correlación documentada del plan provisional de 35 cuentas.
+ * correlación documentada del plan base de 35 cuentas.
  */
 function buildInventario(input: AccountingBookInput): {
   headers: string[];
@@ -958,7 +958,7 @@ function buildInventario(input: AccountingBookInput): {
     notes: [
       `Plan VEN-NIF de 167 cuentas. Correlación: 1.03.01 → ${LEGACY_TO_VEN_NIF['1.03.01']} (Materia Prima) y 1.03.02 → ${LEGACY_TO_VEN_NIF['1.03.02']} (Productos Terminados).`,
       'Firmantes: Contador y socios. Firma al final de cada cierre confirmada; paginación 1 al 99 pendiente.',
-      'No incluye inventario inicial auditado ni ajustes de cierre; el resto del cierre #13 permanece borrador/provisional.',
+      'No incluye inventario inicial auditado ni ajustes de cierre; la fecha de corte y los saldos de apertura se cargan en el histórico (#13).',
     ],
   };
 }
@@ -1010,7 +1010,7 @@ function buildRetenciones(): {
     notes: [
       'SIN OPERACIONES. Como contribuyente ordinario no practicamos retenciones al pagar; solo se contempla el registro/control de comprobantes de retención que clientes SPE nos practican al cobrar (#13).',
       'Retenciones practicadas: NO APLICA (vatWithholdingEnabled=false e islrWithholdingEnabled=false). Retenciones recibidas: 0, solo control documental; sin cálculo real ni consecutivos oficiales.',
-      'La cuenta de control para retenciones recibidas de ISLR tiene la correlación VEN-NIF 1.1.05.04 ratificada (respuesta 10); hoy se usa el plan base provisional y no se calculan retenciones.',
+      'La cuenta de control para retenciones recibidas de ISLR tiene la correlación VEN-NIF 1.1.05.04 ratificada (respuesta 10); hoy se usa el plan base vigente y no se calculan retenciones.',
     ],
   };
 }
@@ -1376,7 +1376,7 @@ function buildMetadata(
   };
 }
 
-/** Construye un libro contable completo, con metadatos y firma provisional. */
+/** Construye un libro contable completo, con metadatos y firma configurada. */
 export function buildAccountingBook(input: AccountingBookInput): AccountingBookReport {
   const key = periodKeyFor(input.year, input.month);
   const periodStatus =
@@ -1433,9 +1433,9 @@ export function buildAccountingBook(input: AccountingBookInput): AccountingBookR
           'Firmantes: Contador y socios. Firma al final de cada cierre confirmada; paginación 1 al 99 pendiente de definir.',
         ]
       : [
-          'BORRADOR / PRUEBA – PROVISIONAL – PENDIENTE DE VALIDACIÓN CONTABLE (#13).',
-          'Generado con el plan base actual y cuentas de control provisionales; no es evidencia fiscal.',
-          'Saldos de apertura, fecha de corte y numeración de libro/página: pendientes de ajustar con el contador (#13). Formatos XLSX/PDF, CSV auxiliar, orden de columnas y firma al final de cada cierre: aprobados (#13).',
+          'LIBRO OPERATIVO — plan de cuentas vigente; no constituye evidencia fiscal digital.',
+          'Generado con el plan vigente y las cuentas de control configuradas; no sustituye la firma contable.',
+          'Saldos de apertura, fecha de corte y numeración de libro/página: pendientes de cargar en el histórico (#13). Formatos XLSX/PDF, CSV auxiliar, orden de columnas y firma al final de cada cierre: aprobados (#13).',
         ]),
     ...localized.notes,
     ...(input.bookSettings?.notes ? [input.bookSettings.notes] : []),

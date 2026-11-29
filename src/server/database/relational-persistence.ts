@@ -29,6 +29,7 @@ import {
   PayablePayment,
   PayrollWeek,
   PresentationTypeConfig,
+  ProductionLotStructure,
   ProductionOrder,
   RawMaterial,
   RecipeBOM,
@@ -252,6 +253,20 @@ export function loadRelationalState(): DatabaseState | null {
       annulledAt: o(r['annulled_at']),
     })
   );
+
+  const lotStructures = (
+    db
+      .prepare(
+        'SELECT structure_json FROM production_lot_structures ORDER BY created_at DESC, rowid DESC'
+      )
+      .all() as Row[]
+  ).flatMap((row): ProductionLotStructure[] => {
+    try {
+      return [JSON.parse(row['structure_json']) as ProductionLotStructure];
+    } catch {
+      return [];
+    }
+  });
 
   const customers = (
     db.prepare('SELECT * FROM customers ORDER BY rowid').all() as Row[]
@@ -1013,6 +1028,7 @@ export function loadRelationalState(): DatabaseState | null {
     finishedGoods,
     recipes,
     productionOrders,
+    lotStructures,
     customers,
     salesOrders,
     supplierTypes,
@@ -1087,6 +1103,7 @@ export function saveRelationalState(state: DatabaseState): void {
       DELETE FROM presentation_types;
       DELETE FROM supplier_types;
       DELETE FROM production_orders;
+      DELETE FROM production_lot_structures;
       DELETE FROM recipes;
       DELETE FROM finished_goods;
       DELETE FROM inventory_movements;
@@ -1304,6 +1321,22 @@ export function saveRelationalState(state: DatabaseState): void {
           item.totalCost
         );
       }
+    }
+
+    const insertLotStructure = db.prepare(`
+      INSERT INTO production_lot_structures (
+        id, lot_number, status, structure_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const structure of snapshot.lotStructures || []) {
+      insertLotStructure.run(
+        structure.id,
+        structure.lotNumber,
+        structure.status,
+        JSON.stringify(structure),
+        structure.createdAt,
+        structure.updatedAt || structure.createdAt
+      );
     }
 
     const insertCustomer = db.prepare(`

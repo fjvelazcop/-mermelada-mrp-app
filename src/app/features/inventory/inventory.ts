@@ -217,7 +217,7 @@ export class InventoryComponent {
     referenceDoc: new FormControl<string>('', {nonNullable: true}),
   });
 
-  /** Alta de productos terminados en borrador/prueba #13 (stock inicial cero). */
+  /** Alta operativa de productos terminados (stock inicial cero, sin asiento ni factura). */
   public newProductForm = new FormGroup({
     code: new FormControl<string>('', {
       nonNullable: true,
@@ -259,7 +259,7 @@ export class InventoryComponent {
       nonNullable: true,
       validators: [Validators.required, Validators.min(0)],
     }),
-    notes: new FormControl<string>('Borrador/prueba #13 – pendiente de validación con el contador.', {
+    notes: new FormControl<string>('Alta operativa #13 – stock inicial 0; sin asiento, factura ni CxP.', {
       nonNullable: true,
       validators: [Validators.maxLength(2000)],
     }),
@@ -433,7 +433,7 @@ export class InventoryComponent {
       suggestedRetailPrice: 0,
       suggestedSpecialPrice: 0,
       minStock: 0,
-      notes: 'Borrador/prueba #13 – pendiente de validación con el contador.',
+      notes: 'Alta operativa #13 – stock inicial 0; sin asiento, factura ni CxP.',
     });
     this.isNewProductModalOpen.set(true);
   }
@@ -997,6 +997,7 @@ export class InventoryComponent {
       headers,
       rows,
       {
+        fiscal: this.api.fiscalSettings(),
         tasaCambio: `Bs. ${formatVeNumber(rate, 2)} por USD`,
         moneda: isBs ? 'Bolívares (Bs.)' : 'Dólares Estadounidenses (USD)',
         consolidado: `Total ${formatVeNumber(this.stockConsolidation().totalKg, 2)} kg · ${this.stockConsolidation().byGroup.length} grupos`,
@@ -1052,6 +1053,7 @@ export class InventoryComponent {
     void exportToPdf({
       title: 'Reporte Oficial de Inventario y Materia Prima',
       subtitle: `Valoración consolidada en ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'}`,
+      fiscal: this.api.fiscalSettings(),
       exchangeRateUsed: rate,
       currencyLabel: isBs ? 'Bolívares (Bs.)' : 'Dólares Americanos (USD)',
       headers,
@@ -1175,6 +1177,7 @@ export class InventoryComponent {
       headers,
       rows,
       {
+        fiscal: this.api.fiscalSettings(),
         moneda: isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)',
         tasaCambio: `Tasa media: Bs. ${formatVeNumber(this.api.exchangeRates()?.currentUsd || 48.35, 2)}`,
       }
@@ -1228,6 +1231,7 @@ export class InventoryComponent {
     void exportToPdf({
       title: 'Reporte de Compras y Movimientos de Inventario',
       subtitle: `Registro histórico de compras y consumos expresado en ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'}`,
+      fiscal: this.api.fiscalSettings(),
       exchangeRateUsed: rate,
       currencyLabel: isBs ? 'Bolívares (Bs.)' : 'Dólares Americanos (USD)',
       headers,

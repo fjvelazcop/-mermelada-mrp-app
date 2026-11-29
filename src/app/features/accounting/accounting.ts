@@ -24,6 +24,7 @@ import {
   ErpApiService,
   OpeningAdjustmentPayload,
 } from '../../core/services/erp-api.service';
+import {postedAccountingEntries} from '../../core/utils/accounting-entry.utils';
 import {exportToCsv, exportToExcel, exportToPdf} from '../../core/utils/export.utils';
 import {
   defaultDocumentRate,
@@ -220,12 +221,11 @@ export class AccountingComponent {
 
   public activeAccountCount = computed(() => this.api.accounts().filter((a) => a.active).length);
 
-  public activeEntries = computed(() =>
-    this.api.accountingEntries().filter((entry) => entry.status !== 'anulado')
-  );
+  /** Solo asientos aprobados: borradores en preaprobación no suman. */
+  public postedEntries = computed(() => postedAccountingEntries(this.api.accountingEntries()));
 
   public totalPostedUsd = computed(() =>
-    this.activeEntries().reduce((sum, entry) => sum + entry.totalDebit, 0)
+    this.postedEntries().reduce((sum, entry) => sum + entry.totalDebit, 0)
   );
 
   public openPeriods = computed(() =>
@@ -584,17 +584,17 @@ export class AccountingComponent {
     }
   }
 
-  /** Actualiza el saldo provisional (#13) sin generar asiento contable. */
+  /** Actualiza el saldo de referencia (#13) sin generar asiento contable. */
   public async updateAccountBalance(account: Account, rawValue: string | number): Promise<void> {
     const referenceBalanceUsd = Number(rawValue);
     if (!Number.isFinite(referenceBalanceUsd) || referenceBalanceUsd < 0) {
-      this.api.showToast('El saldo provisional debe ser un número mayor o igual a cero.', 'error');
+      this.api.showToast('El saldo de referencia debe ser un número mayor o igual a cero.', 'error');
       return;
     }
     try {
       await this.api.updateAccount(account.id, {referenceBalanceUsd});
       this.api.showToast(
-        `Saldo provisional de ${account.code} actualizado (referencia #13, sin asiento).`
+        `Saldo de referencia de ${account.code} actualizado (#13, sin asiento).`
       );
     } catch {
       // El servicio ya mostró el error.
@@ -742,8 +742,10 @@ export class AccountingComponent {
       exportToCsv('libro-diario', headers, rows);
     } else {
       exportToExcel('libro-diario', 'Libro Diario', headers, rows, {
+        fiscal: this.api.fiscalSettings(),
         empresa: this.api.fiscalSettings()?.companyName,
         rif: this.api.fiscalSettings()?.companyTaxId,
+        direccionFiscal: this.api.fiscalSettings()?.fiscalAddress,
         moneda: 'USD',
       });
     }
@@ -797,8 +799,11 @@ export class AccountingComponent {
     }
     if (format === 'excel') {
       exportToExcel(filename, report.title.slice(0, 31), report.headers, rows, {
+        fiscal: this.api.fiscalSettings(),
         empresa: report.metadata.companyName,
         rif: report.metadata.taxId,
+        direccionFiscal: report.metadata.fiscalAddress,
+        notas: report.notes.join(' · '),
         fecha: report.metadata.generatedAt,
         tasaCambio: String(report.metadata.exchangeRateUsed),
         moneda: 'USD',
@@ -807,9 +812,12 @@ export class AccountingComponent {
     }
     await exportToPdf({
       title: report.title,
-      subtitle: `Período ${report.metadata.periodLabel} · ${report.metadata.provisional ? 'PROVISIONAL' : 'VEN-NIF'} · ${report.metadata.hash}`,
+      subtitle: `Período ${report.metadata.periodLabel} · ${report.metadata.provisional ? 'OPERATIVO' : 'VEN-NIF'} · ${report.metadata.hash}`,
       empresa: report.metadata.companyName,
       rif: report.metadata.taxId,
+      fiscal: this.api.fiscalSettings(),
+      fiscalAddress: report.metadata.fiscalAddress,
+      footerNote: this.api.fiscalSettings()?.printNotes,
       exchangeRateUsed: report.metadata.exchangeRateUsed,
       currencyLabel: 'USD',
       headers: report.headers,

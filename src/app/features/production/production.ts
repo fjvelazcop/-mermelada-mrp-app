@@ -7,6 +7,7 @@ import {ErpApiService} from '../../core/services/erp-api.service';
 import {
   RecipeBOM,
   ProductionMarmitaSheetRow,
+  ProductionLotStructure,
   ProductionOrder,
   ProductionSheetPresentationLine,
   PresentationType,
@@ -34,6 +35,7 @@ import {
   describeTotalKgCalculation,
   reconcileSheet,
   requiresManualPresentationUnits,
+  resolveMarmitaUnits,
   sumPresentationUnits,
 } from './manual-sheet-calculations';
 
@@ -53,10 +55,24 @@ export class ProductionComponent {
   public isCreateOrderModalOpen = signal<boolean>(false);
   public isManualOrderModalOpen = signal<boolean>(false);
   public isManualSheetModalOpen = signal<boolean>(false);
+  public manualSheetMode = signal<'estructura' | 'produccion'>('produccion');
+  public editingLotStructureId = signal<string | null>(null);
   public isManualSheetDetailModalOpen = signal<boolean>(false);
   public selectedManualSheetOrder = signal<ProductionOrder | null>(null);
   public isSavingManualSheet = signal<boolean>(false);
   public sheetRevision = signal<number>(0);
+  /** Estructuras del Paso 1 que aún no fueron consumidas por una orden. */
+  public availableLotStructures = computed(() =>
+    this.api
+      .lotStructures()
+      .filter((structure) => structure.status === 'activa')
+      .sort((a, b) => a.lotNumber.localeCompare(b.lotNumber, 'es', {numeric: true}))
+  );
+  public selectedLotStructureId = signal<string>('');
+  public selectedLotStructure = computed<ProductionLotStructure | null>(() => {
+    const id = this.selectedLotStructureId();
+    return this.api.lotStructures().find((entry) => entry.id === id) || null;
+  });
   /** Marmita highlighted in the sheet matrix (1..6). */
   public activeSheetMarmita = signal<number>(1);
   public editingManualOrderId = signal<string | null>(null);
@@ -107,6 +123,7 @@ export class ProductionComponent {
       nonNullable: true,
       validators: [Validators.required],
     }),
+    lotStructureId: new FormControl<string>('', { nonNullable: true }),
     productionDate: new FormControl<string>(
       new Date().toISOString().slice(0, 10),
       { nonNullable: true, validators: [Validators.required] }
@@ -369,15 +386,18 @@ export class ProductionComponent {
     group.controls.presentation.valueChanges.subscribe((value) => {
       const option = this.presentationOptions().find((item) => item.code === value);
       if (!option) return;
+      // Cambiar la presentación sólo actualiza etiqueta y peso. Las unidades y
+      // los kilos ya capturados son fuente de verdad: se conservan aunque el
+      // nuevo peso ya no cuadre con el cálculo sugerido desde kilos.
       group.controls.label.setValue(option.label, { emitEvent: false });
       group.controls.presentationKg.setValue(option.kg, { emitEvent: false });
       this.syncLegacyPackaging();
-      this.recalculateAllObtainedUnits();
       this.sheetRevision.update((revision) => revision + 1);
     });
     group.controls.presentationKg.valueChanges.subscribe(() => {
+      // Igual que el tipo de envase: el peso es una etiqueta de valoración, no
+      // un disparador para reescribir la captura del operario.
       this.syncLegacyPackaging();
-      this.recalculateAllObtainedUnits();
       this.sheetRevision.update((revision) => revision + 1);
     });
     return group;
@@ -423,7 +443,6 @@ export class ProductionComponent {
     this.sheetPresentations.removeAt(index);
     this.syncPresentationUnits();
     this.syncLegacyPackaging();
-    this.recalculateAllObtainedUnits();
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -452,8 +471,21 @@ export class ProductionComponent {
       }
     }
     // Rebuilding the FormArray with emitEvent:false would otherwise leave
-    // "Cant. obtenida" with a total from the previous presentation set.
-    this.recalculateAllObtainedUnits();
+    // "Cant. obtenida" with a total from the previous presentation set. Sum the
+    // captured cells (by presentation id) without deriving units from kilos.
+    this.syncObtainedUnitsFromCells();
+  }
+
+  /** Keeps "Cant. obtenida" equal to the units actually captured in the matrix. */
+  private syncObtainedUnitsFromCells(): void {
+    for (const row of this.sheetMarmitas.controls) {
+      const cells = row.controls.presentationUnits.getRawValue();
+      if (cells.length === 0) continue;
+      const units = this.round(sumPresentationUnits(cells));
+      if (row.controls.obtainedUnits.value !== units) {
+        row.controls.obtainedUnits.setValue(units, { emitEvent: false });
+      }
+    }
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -747,9 +779,9 @@ export class ProductionComponent {
     if (!control) return;
     control.setValue(this.positive(value));
     control.markAsDirty();
-    // La celda es la fuente de verdad: cualquier edición recalcula el total
-    // de la marmita y refresca ambas grillas, no solo el input editado.
-    this.recalculateObtainedUnits(marmitaNumber, true);
+    // La celda capturada manda: sincroniza el total de la marmita sin volver a
+    // derivar las unidades desde los kilos (eso sería sobrescribir al operario).
+    this.recalculateObtainedUnits(marmitaNumber, false);
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -895,8 +927,11 @@ export class ProductionComponent {
   });
 
   public canSubmitManualSheet(): boolean {
+    const structureReady =
+      this.manualSheetMode() === 'estructura' || Boolean(this.selectedLotStructure());
     return (
       this.manualSheetForm.valid &&
+      structureReady &&
       this.sheetCosts().units > 0 &&
       !this.isSavingManualSheet()
     );
@@ -1133,9 +1168,8 @@ export class ProductionComponent {
       row.controls.totalKg.setValue(totalKg, { emitEvent: false });
       this.sheetRevision.update((value) => value + 1);
     }
-    // Kilos totales is also the base for the units, so a new ingredient
-    // capture always recalculates them and discards a previous unit override.
-    this.recalculateObtainedUnits(number, true);
+    // A new kilos capture only suggests units; a manual packing capture wins.
+    this.recalculateObtainedUnits(number, false);
   }
 
   private recalculateAllTotalKg(): void {
@@ -1152,43 +1186,50 @@ export class ProductionComponent {
     const lines = this.sheetPresentationLines();
     if (lines.length === 0) return;
 
-    // With several presentations the operator captures the units manually and
-    // the marmita total is simply their sum.
-    if (requiresManualPresentationUnits(lines)) {
-      const units = sumPresentationUnits(
-        row.controls.presentationUnits.getRawValue()
-      );
-      if (row.controls.obtainedUnits.value !== units) {
-        row.controls.obtainedUnits.setValue(units, { emitEvent: false });
-        this.sheetRevision.update((value) => value + 1);
-      }
-      return;
-    }
-
-    if (!force && this.manualUnitsOverrides.has(number)) return;
-
     if (force && this.manualUnitsOverrides.delete(number)) {
       this.sheetRevision.update((value) => value + 1);
     }
-    const units = calculateObtainedUnits(
-      row.controls.totalKg.value,
-      lines[0].presentationKg
-    );
+    const units = resolveMarmitaUnits({
+      totalKg: this.positive(row.controls.totalKg.value),
+      presentations: lines,
+      presentationUnits: row.controls.presentationUnits.getRawValue(),
+      preferManualUnits: !force && this.manualUnitsOverrides.has(number),
+    });
     if (row.controls.obtainedUnits.value !== units) {
       row.controls.obtainedUnits.setValue(units, { emitEvent: false });
       this.sheetRevision.update((value) => value + 1);
     }
-    // Keep the single presentation line aligned with the derived units.
+    // Keep the single presentation cell aligned with the chosen source.
     const array = row.controls.presentationUnits;
-    if (array.length === 1 && array.at(0).controls.units.value !== units) {
+    if (lines.length === 1 && array.length === 1 && array.at(0).controls.units.value !== units) {
       array.at(0).controls.units.setValue(units, { emitEvent: false });
+      this.syncLegacyPackaging();
     }
   }
 
   private recalculateAllObtainedUnits(): void {
     for (const row of this.sheetMarmitas.controls) {
-      this.recalculateObtainedUnits(row.controls.number.value, true);
+      this.recalculateObtainedUnits(row.controls.number.value, false);
     }
+  }
+
+  /** Units suggested by kilos totales and the current presentation weight. */
+  public unitsFromKilos(number: number): number {
+    this.sheetRevision();
+    const row = this.sheetMarmitas.controls.find(
+      (control) => control.controls.number.value === number
+    );
+    if (!row || this.hasMultiplePresentations()) return 0;
+    const line = this.sheetPresentationLines()[0];
+    return line
+      ? calculateObtainedUnits(this.positive(row.controls.totalKg.value), line.presentationKg)
+      : 0;
+  }
+
+  /** Explicit opt-in to replace a manual capture with the kilos-derived units. */
+  public recalculateUnitsFromKilos(number: number): void {
+    this.recalculateObtainedUnits(number, true);
+    this.api.showToast(`Unidades de la Marmita ${number} calculadas desde kilos totales.`);
   }
 
   /** True when the operator corrected "Cant. obtenida" after the last base change. */
@@ -1274,9 +1315,10 @@ export class ProductionComponent {
 
     group.controls.totalKg.valueChanges.subscribe(() => {
       // This only fires for user edits: automatic estimate writes use
-      // emitEvent: false. A manual weight becomes the new base for the units.
+      // emitEvent: false. A manual weight suggests units but never overwrites
+      // a manual packing capture.
       this.manualTotalKgOverrides.add(group.controls.number.value);
-      this.recalculateObtainedUnits(group.controls.number.value, true);
+      this.recalculateObtainedUnits(group.controls.number.value, false);
     });
     group.controls.obtainedUnits.valueChanges.subscribe(() => {
       // This only fires for user edits: automatic writes use emitEvent: false.
@@ -1297,7 +1339,7 @@ export class ProductionComponent {
       // Manual distribution across presentations: refresh the marmita total
       // and the legacy packaging counters derived from it.
       if (this.hasMultiplePresentations()) {
-        this.recalculateObtainedUnits(group.controls.number.value, true);
+        this.recalculateObtainedUnits(group.controls.number.value, false);
       } else {
         // With a single presentation the matrix cell and "Cant. obtenida" are
         // the same value, so keep both controls aligned.
@@ -1331,47 +1373,124 @@ export class ProductionComponent {
     return group;
   }
 
-  private resetManualSheetForm() {
+  private resetManualSheetForm(structure?: ProductionLotStructure | null) {
     this.manualUnitsOverrides.clear();
     this.manualTotalKgOverrides.clear();
     this.activeSheetMarmita.set(1);
     this.sheetMarmitas.clear();
-    for (let index = 1; index <= 6; index += 1) {
-      this.sheetMarmitas.push(this.buildMarmitaGroup(index));
-    }
     this.sheetPresentations.clear();
+
     const defaultPresentation = this.presentationOptions()[0];
-    this.sheetPresentations.push(
-      this.buildPresentationGroup({
-        id: this.newPresentationId(),
-        label: defaultPresentation.label,
-        presentation: defaultPresentation.code,
-        presentationKg: defaultPresentation.kg,
-      })
-    );
+    const structureLines = structure?.packaging.presentations?.length
+      ? structure.packaging.presentations.map((line) => ({
+          id: String(line.id),
+          label: line.label || this.presentationLabel(line),
+          presentation: String(line.presentation),
+          presentationKg: Number(line.presentationKg) || defaultPresentation.kg,
+        }))
+      : [
+          {
+            id: `legacy-${structure?.id || this.newPresentationId()}`,
+            label:
+              this.presentationOptions().find(
+                (option) => option.kg === structure?.packaging.presentationKg
+              )?.label || defaultPresentation.label,
+            presentation:
+              this.presentationOptions().find(
+                (option) => option.kg === structure?.packaging.presentationKg
+              )?.code || defaultPresentation.code,
+            presentationKg:
+              structure?.packaging.presentationKg || defaultPresentation.kg,
+          },
+        ];
+    for (const line of structureLines) {
+      this.sheetPresentations.push(this.buildPresentationGroup(line));
+    }
+
+    for (let index = 1; index <= 6; index += 1) {
+      const group = this.buildMarmitaGroup(index);
+      const row = structure?.marmitas.find(
+        (entry) => Number(entry.number) === index
+      );
+      if (row) {
+        const cells = structureLines.map((line) => ({
+          presentationId: line.id,
+          units: row.presentationUnits?.length
+            ? this.positive(
+                row.presentationUnits.find(
+                  (item) => item.presentationId === line.id
+                )?.units
+              )
+            : structureLines.length === 1
+              ? this.positive(row.obtainedUnits)
+              : 0,
+        }));
+        group.patchValue(
+          {
+            basketsBase: this.positive(row.basketsBase),
+            guavaKg: this.positive(row.guavaKg),
+            sugarKg: this.positive(row.sugarKg),
+            starchKg: this.positive(row.starchKg),
+            chemicalG: this.positive(row.chemicalG),
+            acidG: this.positive(row.acidG),
+            waterGasOil: this.positive(row.waterGasOil),
+            finishedAt: row.finishedAt || '',
+            obtainedUnits: this.positive(row.obtainedUnits),
+            totalKg: this.positive(row.totalKg),
+            reprocess: Boolean(row.reprocess),
+          },
+          { emitEvent: false }
+        );
+        group.controls.presentationUnits.clear({ emitEvent: false });
+        for (const cell of cells) {
+          group.controls.presentationUnits.push(
+            new FormGroup({
+              presentationId: new FormControl<string>(cell.presentationId, {
+                nonNullable: true,
+              }),
+              units: new FormControl<number>(cell.units, {
+                nonNullable: true,
+                validators: [Validators.min(0)],
+              }),
+            }),
+            { emitEvent: false }
+          );
+        }
+        // La captura de la estructura manda: conservar kilos y unidades aunque
+        // el peso de la presentación haya cambiado desde que se definió.
+        this.manualUnitsOverrides.add(index);
+        this.manualTotalKgOverrides.add(index);
+      }
+      this.sheetMarmitas.push(group);
+    }
+
     this.manualSheetForm.patchValue(
       {
-        lotNumber: this.autoManualLot(),
-        productionDate: new Date().toISOString().slice(0, 10),
-        commitmentReference: '',
+        lotNumber: structure?.lotNumber || this.autoManualLot(),
+        lotStructureId: structure?.id || '',
+        productionDate:
+          structure?.productionDate || new Date().toISOString().slice(0, 10),
+        commitmentReference: structure?.commitmentReference || '',
         ingredientMaterialIds: {
-          starchKg: '',
-          chemicalG: '',
-          acidG: '',
+          starchKg: structure?.ingredientMaterialIds?.starchKg || '',
+          chemicalG: structure?.ingredientMaterialIds?.chemicalG || '',
+          acidG: structure?.ingredientMaterialIds?.acidG || '',
         },
-        operatorNotes: '',
+        operatorNotes: structure?.operatorNotes || '',
         packaging: {
-          presentationKg: defaultPresentation.kg,
-          cunetes: 0,
-          cajas: 0,
-          rendimiento: DEFAULT_SHEET_YIELD_PERCENT,
+          presentationKg:
+            structure?.packaging.presentationKg || defaultPresentation.kg,
+          cunetes: structure?.packaging.cunetes || 0,
+          cajas: structure?.packaging.cajas || 0,
+          rendimiento:
+            structure?.packaging.rendimiento ?? DEFAULT_SHEET_YIELD_PERCENT,
         },
       },
       { emitEvent: false }
     );
+    this.selectedLotStructureId.set(structure?.id || '');
     this.syncPresentationUnits();
     this.syncLegacyPackaging();
-    this.recalculateAllObtainedUnits();
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -1383,8 +1502,56 @@ export class ProductionComponent {
       );
       return;
     }
+    this.manualSheetMode.set('produccion');
+    this.editingLotStructureId.set(null);
     this.resetManualSheetForm();
     this.isManualSheetModalOpen.set(true);
+  }
+
+  /** Paso 1: crear o editar la estructura base de un lote. */
+  public openNewLotStructure() {
+    if (!this.canCreateManualSheet()) {
+      this.api.showToast(
+        'Solo el Administrador, el Master o el Supervisor de Planta puede definir estructuras de lote.',
+        'error'
+      );
+      return;
+    }
+    this.manualSheetMode.set('estructura');
+    this.editingLotStructureId.set(null);
+    this.resetManualSheetForm();
+    this.isManualSheetModalOpen.set(true);
+  }
+
+  public openEditLotStructure(structure: ProductionLotStructure) {
+    if (!this.canCreateManualSheet() || structure.status === 'vinculada') {
+      this.api.showToast(
+        'Solo se pueden editar estructuras activas con permiso de carga de planillas.',
+        'error'
+      );
+      return;
+    }
+    this.manualSheetMode.set('estructura');
+    this.editingLotStructureId.set(structure.id);
+    this.resetManualSheetForm(structure);
+    this.isManualSheetModalOpen.set(true);
+  }
+
+  /** Paso 2: seleccionar el lote ya estructurado y heredar su planilla. */
+  public onLotStructureSelected(structureId: string) {
+    const structure = this.api
+      .lotStructures()
+      .find((entry) => entry.id === structureId && entry.status === 'activa');
+    if (!structure) {
+      this.selectedLotStructureId.set('');
+      this.manualSheetForm.controls.lotStructureId.setValue('', { emitEvent: false });
+      return;
+    }
+    this.manualSheetForm.controls.lotStructureId.setValue(structure.id, {
+      emitEvent: false,
+    });
+    this.resetManualSheetForm(structure);
+    this.api.showToast(`Datos heredados de la estructura del lote ${structure.lotNumber}.`);
   }
 
   public closeManualSheetModal() {
@@ -1417,56 +1584,87 @@ export class ProductionComponent {
       return;
     }
 
+    const costLines = this.sheetCosts().presentations;
+    const presentations = presentationRows.map((line) => {
+      const cost = costLines.find((entry) => entry.id === line.id);
+      return {
+        id: line.id,
+        label: line.label,
+        presentation: presentationTypeForCode(line.presentation),
+        presentationKg: line.presentationKg,
+        units: line.units,
+        unitRate: cost?.unitRate ?? 0,
+        packagingUnitCost: cost?.packagingUnitCost ?? 0,
+      };
+    });
+    const selectedIngredients: ManualSheetIngredientMaterialIds = {
+      starchKg: value.ingredientMaterialIds.starchKg || undefined,
+      chemicalG: value.ingredientMaterialIds.chemicalG || undefined,
+      acidG: value.ingredientMaterialIds.acidG || undefined,
+    };
+    const sheetPayload: Parameters<ErpApiService['createLotStructure']>[0] = {
+      lotNumber: value.lotNumber.trim(),
+      productionDate: value.productionDate,
+      ingredientMaterialIds: selectedIngredients,
+      marmitas: value.marmitas.map((row) => ({
+        ...row,
+        number: Number(row.number),
+        basketsBase: this.positive(row.basketsBase),
+        guavaKg: this.positive(row.guavaKg),
+        sugarKg: this.positive(row.sugarKg),
+        starchKg: this.positive(row.starchKg),
+        chemicalG: this.positive(row.chemicalG),
+        acidG: this.positive(row.acidG),
+        waterGasOil: this.positive(row.waterGasOil),
+        obtainedUnits: this.positive(row.obtainedUnits),
+        totalKg: this.positive(row.totalKg),
+        presentationUnits: row.presentationUnits.map((item) => ({
+          presentationId: item.presentationId,
+          units: this.positive(item.units),
+        })),
+      })),
+      packaging: {
+        presentationKg: this.positive(value.packaging.presentationKg),
+        cunetes: this.positive(value.packaging.cunetes),
+        cajas: this.positive(value.packaging.cajas),
+        rendimiento: this.positive(value.packaging.rendimiento),
+        presentations,
+      },
+      commitmentReference: value.commitmentReference || undefined,
+      operatorNotes: value.operatorNotes || undefined,
+    };
+
     this.isSavingManualSheet.set(true);
     try {
-      const costLines = this.sheetCosts().presentations;
-      const presentations = presentationRows.map((line) => {
-        const cost = costLines.find((entry) => entry.id === line.id);
-        return {
-          id: line.id,
-          label: line.label,
-          presentation: presentationTypeForCode(line.presentation),
-          presentationKg: line.presentationKg,
-          units: line.units,
-          unitRate: cost?.unitRate ?? 0,
-          packagingUnitCost: cost?.packagingUnitCost ?? 0,
-        };
-      });
-      const selectedIngredients: ManualSheetIngredientMaterialIds = {
-        starchKg: value.ingredientMaterialIds.starchKg || undefined,
-        chemicalG: value.ingredientMaterialIds.chemicalG || undefined,
-        acidG: value.ingredientMaterialIds.acidG || undefined,
-      };
+      if (this.manualSheetMode() === 'estructura') {
+        const editingId = this.editingLotStructureId();
+        if (editingId) {
+          await this.api.updateLotStructure(editingId, sheetPayload);
+        } else {
+          await this.api.createLotStructure(sheetPayload);
+        }
+        this.closeManualSheetModal();
+        return;
+      }
+
+      const structure = this.selectedLotStructure();
+      if (!structure) {
+        this.api.showToast(
+          'Seleccione la estructura del lote creada en el Paso 1 antes de registrar la producción.',
+          'error'
+        );
+        return;
+      }
+      if (structure.lotNumber !== sheetPayload.lotNumber) {
+        this.api.showToast(
+          `El lote indicado (${sheetPayload.lotNumber}) no coincide con la estructura seleccionada (${structure.lotNumber}).`,
+          'error'
+        );
+        return;
+      }
       await this.api.createManualSheetProductionOrder({
-        lotNumber: value.lotNumber,
-        productionDate: value.productionDate,
-        ingredientMaterialIds: selectedIngredients,
-        marmitas: value.marmitas.map((row) => ({
-          ...row,
-          number: Number(row.number),
-          basketsBase: this.positive(row.basketsBase),
-          guavaKg: this.positive(row.guavaKg),
-          sugarKg: this.positive(row.sugarKg),
-          starchKg: this.positive(row.starchKg),
-          chemicalG: this.positive(row.chemicalG),
-          acidG: this.positive(row.acidG),
-          waterGasOil: this.positive(row.waterGasOil),
-          obtainedUnits: this.positive(row.obtainedUnits),
-          totalKg: this.positive(row.totalKg),
-          presentationUnits: row.presentationUnits.map((item) => ({
-            presentationId: item.presentationId,
-            units: this.positive(item.units),
-          })),
-        })),
-        packaging: {
-          presentationKg: this.positive(value.packaging.presentationKg),
-          cunetes: this.positive(value.packaging.cunetes),
-          cajas: this.positive(value.packaging.cajas),
-          rendimiento: this.positive(value.packaging.rendimiento),
-          presentations,
-        },
-        commitmentReference: value.commitmentReference || undefined,
-        operatorNotes: value.operatorNotes || undefined,
+        ...sheetPayload,
+        lotStructureId: structure.id,
         // Only admin/master may consume stock. Supervisors register the sheet
         // and leave it in draft for later processing.
         processImmediately: this.isAdminOrMaster(),
@@ -1794,7 +1992,9 @@ export class ProductionComponent {
       ];
     });
 
-    exportToExcel(`ordenes_produccion_${new Date().toISOString().slice(0, 10)}.xls`, 'Órdenes Producción', headers, rows);
+    exportToExcel(`ordenes_produccion_${new Date().toISOString().slice(0, 10)}.xls`, 'Órdenes Producción', headers, rows, {
+      fiscal: this.api.fiscalSettings(),
+    });
   }
 
   public exportProductionPdf() {
@@ -1830,11 +2030,12 @@ export class ProductionComponent {
       ];
     });
 
-    void exportToPdf(
-      'Reporte de Órdenes de Producción y Cocción de Mermeladas (MTO)',
-      `Moneda de reporte: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia: Bs. ${formatVeNumber(rate, 2)}`,
+    void exportToPdf({
+      title: 'Reporte de Órdenes de Producción y Cocción de Mermeladas (MTO)',
+      subtitle: `Moneda de reporte: ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'} | Tasa de referencia: Bs. ${formatVeNumber(rate, 2)}`,
+      fiscal: this.api.fiscalSettings(),
       headers,
-      rows
-    );
+      rows,
+    });
   }
 }

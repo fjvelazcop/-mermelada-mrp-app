@@ -508,6 +508,47 @@ const paths: Record<string, JsonObject> = {
       },
     },
   },
+  '/api/production-lot-structures': {
+    get: {
+      tags: ['Producción'],
+      summary: 'Listar estructuras de lote definidas en el Paso 1',
+      responses: {
+        200: jsonResponse('Estructuras de lote', arrayOf('ProductionLotStructure')),
+        401: errorResponses[401],
+        403: errorResponses[403],
+      },
+    },
+    post: {
+      tags: ['Producción'],
+      summary: 'Crear la estructura base de un lote (Paso 1)',
+      description:
+        'Registra lote, fecha, insumos, presentaciones y las seis marmitas. No descuenta inventario, crea movimientos ni asientos.',
+      requestBody: requestBody(ref('ProductionLotStructureInput')),
+      responses: {
+        201: jsonResponse('Estructura creada', ref('ProductionLotStructure')),
+        400: errorResponses[400],
+        401: errorResponses[401],
+        403: errorResponses[403],
+        422: errorResponses[422],
+      },
+    },
+  },
+  '/api/production-lot-structures/{id}': {
+    put: {
+      tags: ['Producción'],
+      summary: 'Editar una estructura de lote aún no vinculada',
+      parameters: [idParameter],
+      requestBody: requestBody(ref('ProductionLotStructureInput')),
+      responses: {
+        200: jsonResponse('Estructura actualizada', ref('ProductionLotStructure')),
+        400: errorResponses[400],
+        401: errorResponses[401],
+        403: errorResponses[403],
+        404: errorResponses[404],
+        422: errorResponses[422],
+      },
+    },
+  },
   '/api/production-orders/manual': {
     get: {
       tags: ['Producción'],
@@ -539,7 +580,7 @@ const paths: Record<string, JsonObject> = {
       summary:
         'Registrar planilla manual de marmitas y descontar inventario (solo Administrador)',
       description:
-        'Captura las seis marmitas del formato físico (Lote 72), valida stock, costea insumos y empaques con las tarifas vigentes y, si `processImmediately` es verdadero, procesa la orden en la misma operación. Si falla, no se crea la orden ni se descuenta inventario. Un lote ya registrado (no anulado) se rechaza para evitar doble descuento.',
+        'Paso 2 y 3: exige `lotStructureId`, hereda la planilla completa de la estructura del Paso 1, valida stock, costea insumos y empaques con las tarifas vigentes y, si `processImmediately` es verdadero, procesa la orden en la misma operación. Si falla, no se crea la orden ni se descuenta inventario. Un lote ya registrado (no anulado) o una estructura ya vinculada se rechazan para evitar doble descuento.',
       requestBody: requestBody(ref('ManualProductionSheetInput')),
       responses: {
         201: jsonResponse('Planilla registrada', ref('ProductionOrder')),
@@ -1211,9 +1252,9 @@ const paths: Record<string, JsonObject> = {
   '/api/accounting/books': {
     get: {
       tags: ['Contabilidad'],
-      summary: 'Generar un libro contable provisional del período',
+      summary: 'Generar un libro contable operativo del período',
       description:
-        'Libro derivado de asientos y movimientos existentes, en modo BORRADOR / PRUEBA con cuentas de control provisionales. No calcula impuestos, no asigna consecutivos oficiales y está pendiente de validación contable (#13). Retenciones se devuelve vacío.',
+        'Libro derivado de asientos y movimientos existentes, en modo operativo. Inventario usa VEN-NIF de 167 cuentas y los demás libros usan el plan vigente. No calcula impuestos, no asigna consecutivos oficiales. Paginación, numeración y fecha de corte se cargan en el histórico (#13). Retenciones se devuelve vacío.',
       parameters: [
         {
           name: 'type',
@@ -1297,7 +1338,7 @@ const paths: Record<string, JsonObject> = {
     },
     post: {
       tags: ['Contabilidad'],
-      summary: 'Crear asiento de doble entrada balanceado',
+      summary: 'Crear asiento de doble entrada balanceado en borrador (preaprobación)',
       requestBody: requestBody(ref('AccountingEntryInput')),
       responses: {
         201: jsonResponse('Asiento creado', ref('AccountingEntry')),
@@ -1311,10 +1352,10 @@ const paths: Record<string, JsonObject> = {
   '/api/accounting/entries/{id}/confirm': {
     post: {
       tags: ['Contabilidad'],
-      summary: 'Confirmar asiento en borrador (admin/master)',
+      summary: 'Aprobar asiento en borrador (admin/master)',
       parameters: [idParameter],
       responses: {
-        200: jsonResponse('Asiento confirmado', ref('AccountingEntry')),
+        200: jsonResponse('Asiento aprobado', ref('AccountingEntry')),
         401: errorResponses[401],
         403: errorResponses[403],
         404: errorResponses[404],
@@ -2422,10 +2463,63 @@ const schemas: Record<string, JsonObject> = {
       reprocess: boolean,
     },
   },
-  ManualProductionSheetInput: {
+  ProductionLotStructureInput: {
     type: 'object',
     required: ['lotNumber', 'productionDate', 'marmitas', 'packaging'],
     properties: {
+      lotNumber: string,
+      productionDate: date,
+      marmitas: {
+        type: 'array',
+        minItems: 6,
+        maxItems: 6,
+        items: ref('ManualProductionSheetMarmitaInput'),
+      },
+      packaging: {
+        type: 'object',
+        required: ['presentationKg', 'cunetes', 'cajas'],
+        properties: {
+          presentationKg: { type: 'number', exclusiveMinimum: 0 },
+          cunetes: number,
+          cajas: number,
+          rendimiento: number,
+        },
+      },
+      commitmentReference: string,
+      operatorNotes: string,
+    },
+  },
+  ProductionLotStructure: {
+    type: 'object',
+    description:
+      'Estructura base del lote. No contabiliza: solo alimenta la planilla del Paso 2.',
+    properties: {
+      id: string,
+      lotNumber: string,
+      productionDate: date,
+      status: { type: 'string', enum: ['activa', 'vinculada'] },
+      linkedOrderId: string,
+      linkedOrderNumber: string,
+      createdAt: string,
+      createdBy: string,
+      updatedAt: string,
+      updatedBy: string,
+    },
+  },
+  ManualProductionSheetInput: {
+    type: 'object',
+    required: [
+      'lotNumber',
+      'productionDate',
+      'marmitas',
+      'packaging',
+      'lotStructureId',
+    ],
+    properties: {
+      lotStructureId: {
+        type: 'string',
+        description: 'Identificador de la estructura creada en el Paso 1.',
+      },
       lotNumber: string,
       productionDate: date,
       marmitas: {
@@ -3227,7 +3321,7 @@ const schemas: Record<string, JsonObject> = {
       sourceType: string,
       sourceId: string,
       exchangeRateUsed: number,
-      status: {type: 'string', enum: ['borrador', 'confirmado']},
+      status: {type: 'string', enum: ['borrador']},
       lines: {type: 'array', minItems: 2, items: ref('AccountingEntryLine')},
     },
   },
@@ -3527,6 +3621,11 @@ const schemas: Record<string, JsonObject> = {
       reference: string,
       amountUsd: number,
       exchangeRateUsed: number,
+      paidAt: {
+        type: 'string',
+        format: 'date',
+        description: 'Fecha real del pago (YYYY-MM-DD). Si se omite se usa la fecha del servidor.',
+      },
     },
   },
   PayablePayment: {

@@ -13,6 +13,7 @@ import {
   FixedExpenseItem,
   WorkerPayrollItem,
 } from '../models/erp.models';
+import { resolveFiscalIdentity } from './fiscal-document.utils';
 import { formatVeNumber } from '../pipes/ve-currency.pipe';
 
 /**
@@ -88,26 +89,44 @@ export function exportToExcel(
   metadata?: {
     empresa?: string;
     rif?: string;
+    direccionFiscal?: string;
+    fiscal?: FiscalSettings | null;
+    notas?: string;
     fecha?: string;
     tasaCambio?: string;
     moneda?: string;
     consolidado?: string;
   }
 ) {
+  const identity = resolveFiscalIdentity(metadata?.fiscal);
+  const empresa = metadata?.empresa?.trim() || identity.companyName;
+  const rif = metadata?.rif?.trim() || identity.companyTaxId;
+  const direccionFiscal = metadata?.direccionFiscal?.trim() || identity.fiscalAddress;
+  const notas = metadata?.notas?.trim();
   const metaHtml = metadata
     ? `
     <tr>
       <td colspan="${headers.length}" style="font-size: 16pt; font-weight: bold; color: #1c1917; background-color: #f5f5f4; text-align: left; padding: 10px;">
-        ${metadata.empresa || 'PulpaCraft MRP - Sistema de Gestión de Mermeladas'}
+        ${empresa}
       </td>
     </tr>
     <tr>
       <td colspan="${headers.length}" style="font-size: 10pt; color: #57534e; background-color: #f5f5f4; text-align: left; padding: 4px;">
-        RIF: ${metadata.rif || 'J-40899231-0'} · Fecha de Emisión: ${metadata.fecha || new Date().toLocaleString('es-VE')}
+        RIF: ${rif} · Fecha de Emisión: ${metadata.fecha || new Date().toLocaleString('es-VE')}
         ${metadata.tasaCambio ? ` · Tasa de Referencia: ${metadata.tasaCambio}` : ''}
         ${metadata.moneda ? ` · Moneda del Reporte: ${metadata.moneda}` : ''}
       </td>
     </tr>
+    <tr>
+      <td colspan="${headers.length}" style="font-size: 10pt; color: #57534e; background-color: #f5f5f4; text-align: left; padding: 4px;">
+        Dirección fiscal: ${direccionFiscal}
+      </td>
+    </tr>
+    ${notas ? `<tr>
+      <td colspan="${headers.length}" style="font-size: 10pt; color: #78350f; background-color: #fffbeb; text-align: left; padding: 4px;">
+        ${notas}
+      </td>
+    </tr>` : ''}
     ${metadata.consolidado ? `<tr>
       <td colspan="${headers.length}" style="font-size: 10pt; color: #78350f; background-color: #fffbeb; text-align: left; padding: 4px;">
         Consolidado: ${metadata.consolidado}
@@ -188,6 +207,9 @@ export async function exportToPdf(
         subtitle?: string;
         empresa?: string;
         rif?: string;
+        fiscal?: FiscalSettings | null;
+        fiscalAddress?: string;
+        footerNote?: string;
         exchangeRateUsed?: number;
         currencyLabel?: string;
         headers: string[];
@@ -222,27 +244,34 @@ export async function exportToPdf(
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
+  const identity = resolveFiscalIdentity(options.fiscal);
+  const companyName = options.empresa?.trim() || identity.companyName;
+  const companyTaxId = options.rif?.trim() || identity.companyTaxId;
+  const fiscalAddress = options.fiscalAddress?.trim() || identity.fiscalAddress;
+
   // Top header banner
   doc.setFillColor(30, 27, 24);
-  doc.rect(0, 0, pageWidth, 55, 'F');
+  doc.rect(0, 0, pageWidth, 68, 'F');
 
   // Accent amber stripe
   doc.setFillColor(217, 119, 6);
-  doc.rect(0, 55, pageWidth, 4, 'F');
+  doc.rect(0, 68, pageWidth, 4, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text(options.empresa || 'PulpaCraft MRP · Mermeladas Artesanales del Valle C.A.', 24, 25);
+  doc.text(companyName, 24, 25);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(214, 211, 209);
   doc.text(
-    `RIF: ${options.rif || 'J-40899231-0'} · Fecha de Emisión: ${new Date().toLocaleDateString('es-VE')} ${new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}`,
+    `RIF: ${companyTaxId} · Fecha de Emisión: ${new Date().toLocaleDateString('es-VE')} ${new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}`,
     24,
     42
   );
+  const addressLines = doc.splitTextToSize(fiscalAddress, pageWidth - 48).slice(0, 2);
+  doc.text(addressLines, 24, 56);
 
   // Document title on the right
   doc.setFont('helvetica', 'bold');
@@ -264,7 +293,7 @@ export async function exportToPdf(
     doc.text(metaRight, pageWidth - 24, 42, { align: 'right' });
   }
 
-  let startY = 75;
+  let startY = 88;
 
   if (options.subtitle) {
     doc.setFont('helvetica', 'italic');
@@ -334,6 +363,16 @@ export async function exportToPdf(
     doc.setFontSize(8);
     doc.setTextColor(120, 113, 108);
     doc.text(`* ${options.notes}`, 24, cursorY + 10);
+    cursorY += 16;
+  }
+
+  const footerNote = options.footerNote?.trim();
+  if (footerNote) {
+    const noteLines = doc.splitTextToSize(footerNote, pageWidth - 48).slice(0, 3);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(120, 113, 108);
+    doc.text(noteLines, 24, cursorY + 10);
   }
 
   // Footer on all pages
@@ -347,7 +386,7 @@ export async function exportToPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(168, 162, 158);
-    doc.text('PulpaCraft MRP · Sistema Integrado de Fabricación e Inteligencia Cambiaria', 24, pageHeight - 10);
+    doc.text(`${companyName} · Sistema Integrado de Fabricación e Inteligencia Cambiaria`, 24, pageHeight - 10);
     doc.text(`Página ${i} de ${totalPages}`, pageWidth - 24, pageHeight - 10, { align: 'right' });
   }
 
@@ -381,9 +420,8 @@ export async function downloadDeliveryNotePdf(
   const contentWidth = pageWidth - margin * 2;
 
   const rate = note.exchangeRateUsed || currentExchangeRate || 48.35;
-  const companyName = fiscal?.companyName || 'Mermeladas Artesanales del Valle C.A.';
-  const companyTaxId = fiscal?.companyTaxId || 'J-40899231-0';
-  const fiscalAddress = fiscal?.fiscalAddress || 'Zona Industrial El Valle, Galpón PulpaCraft 4, Edo. Miranda';
+  const identity = resolveFiscalIdentity(fiscal);
+  const { companyName, companyTaxId, fiscalAddress } = identity;
 
   // 1. Header Banner
   doc.setFillColor(30, 27, 24); // #1e1b18
@@ -671,7 +709,7 @@ export async function downloadDeliveryNotePdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(168, 162, 158);
-  doc.text('PulpaCraft MRP · Mermeladas Artesanales del Valle C.A. · Documento de Control de Despachos', margin, pageHeight - 14);
+  doc.text(`${companyName} · Documento de Control de Despachos`, margin, pageHeight - 14);
   doc.text(`Impreso / Descargado el ${new Date().toLocaleString('es-VE')}`, pageWidth - margin, pageHeight - 14, { align: 'right' });
 
   // Save / Trigger Download
@@ -695,7 +733,8 @@ export async function downloadCostingSummaryPdf(
     wholesaleGrossProfit?: number;
     retailGrossProfit?: number;
   } | null,
-  currencyMode: 'USD' | 'Bs' = 'USD'
+  currencyMode: 'USD' | 'Bs' = 'USD',
+  fiscal?: FiscalSettings | null
 ) {
   const { jsPDF, autoTable } = await loadPdfLibs();
 
@@ -712,14 +751,15 @@ export async function downloadCostingSummaryPdf(
   const isBs = currencyMode === 'Bs';
   const mult = isBs ? exchangeRate : 1;
   const currSymbol = isBs ? 'Bs.' : '$';
+  const identity = resolveFiscalIdentity(fiscal);
 
   // 1. Header Banner
   doc.setFillColor(30, 27, 24);
-  doc.rect(0, 0, pageWidth, 75, 'F');
+  doc.rect(0, 0, pageWidth, 88, 'F');
 
   // Accent stripe
   doc.setFillColor(217, 119, 6);
-  doc.rect(0, 75, pageWidth, 5, 'F');
+  doc.rect(0, 88, pageWidth, 5, 'F');
 
   // Header Title & Subtitle
   doc.setTextColor(255, 255, 255);
@@ -730,8 +770,9 @@ export async function downloadCostingSummaryPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(214, 211, 209);
-  doc.text('Mermeladas Artesanales del Valle C.A. · RIF: J-40899231-0', margin, 48);
-  doc.text('Estructura de Costeo por Absorción Parcial Make-to-Order e Inteligencia de Precios', margin, 60);
+  doc.text(`${identity.companyName} · RIF: ${identity.companyTaxId}`, margin, 48);
+  doc.text(identity.fiscalAddress, margin, 60);
+  doc.text('Estructura de Costeo por Absorción Parcial Make-to-Order e Inteligencia de Precios', margin, 72);
 
   // Badge on the right
   doc.setFillColor(217, 119, 6);
@@ -750,7 +791,7 @@ export async function downloadCostingSummaryPdf(
   doc.setFontSize(7.5);
   doc.text(`TASA: Bs. ${formatVeNumber(exchangeRate, 2)}`, pageWidth - margin - 80, 59, { align: 'center' });
 
-  let y = 98;
+  let y = 108;
 
   // 2. Executive Metric Cards
   const cardWidth = (contentWidth - 18) / 3;
@@ -1022,7 +1063,7 @@ export async function downloadCostingSummaryPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(168, 162, 158);
-  doc.text('PulpaCraft MRP · Sistema Integrado de Fabricación e Inteligencia Cambiaria', margin, pageHeight - 12);
+  doc.text(`${identity.companyName} · Sistema Integrado de Fabricación e Inteligencia Cambiaria`, margin, pageHeight - 12);
   doc.text('Documento Financiero Confidencial', pageWidth - margin, pageHeight - 12, { align: 'right' });
 
   // Save / Trigger Download
@@ -1036,6 +1077,7 @@ export interface DetailedCostReportExportData {
   customMarginPercent: number;
   exchangeRate: number;
   currencyMode: 'USD' | 'Bs';
+  fiscal?: FiscalSettings | null;
   rawMaterials: RawMaterialCostItem[];
   packaging20k: PackagingCostItem[];
   packagingCaja20k: PackagingCostItem[];
@@ -1085,13 +1127,14 @@ export async function downloadDetailedCostEstimationPdf(data: DetailedCostReport
   const isBs = data.currencyMode === 'Bs';
   const mult = isBs ? rate : 1;
   const curr = isBs ? 'Bs.' : '$';
+  const identity = resolveFiscalIdentity(data.fiscal);
 
   // --- PAGE 1: HEADER & PRICING STRUCTURE ---
   // Top Banner
   doc.setFillColor(30, 27, 24);
-  doc.rect(0, 0, pageWidth, 75, 'F');
+  doc.rect(0, 0, pageWidth, 88, 'F');
   doc.setFillColor(217, 119, 6);
-  doc.rect(0, 75, pageWidth, 5, 'F');
+  doc.rect(0, 88, pageWidth, 5, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
@@ -1101,8 +1144,9 @@ export async function downloadDetailedCostEstimationPdf(data: DetailedCostReport
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(214, 211, 209);
-  doc.text('Mermeladas Artesanales del Valle C.A. · RIF: J-40899231-0 · Zona Ind. El Valle, Miranda', margin, 48);
-  doc.text(`Tasa Oficial BCV: Bs. ${formatVeNumber(rate, 2)} / USD  |  Fecha: ${new Date().toLocaleDateString('es-VE')}  |  Moneda: ${data.currencyMode}`, margin, 60);
+  doc.text(`${identity.companyName} · RIF: ${identity.companyTaxId}`, margin, 48);
+  doc.text(identity.fiscalAddress, margin, 60);
+  doc.text(`Tasa Oficial BCV: Bs. ${formatVeNumber(rate, 2)} / USD  |  Fecha: ${new Date().toLocaleDateString('es-VE')}  |  Moneda: ${data.currencyMode}`, margin, 72);
 
   // Badge on the right
   doc.setFillColor(217, 119, 6);
@@ -1118,7 +1162,7 @@ export async function downloadDetailedCostEstimationPdf(data: DetailedCostReport
   doc.setFontSize(7.5);
   doc.text('HOJA EXCEL OFICIAL', pageWidth - margin - 75, 54, { align: 'center' });
 
-  let y = 95;
+  let y = 108;
 
   // Key Metric Highlights
   const kpiWidth = (contentWidth - 16) / 3;
@@ -1431,8 +1475,15 @@ export async function downloadDetailedCostEstimationPdf(data: DetailedCostReport
     margin + 10,
     y2 + 48
   );
+  if (identity.printNotes) {
+    doc.text(
+      `• ${identity.printNotes}`,
+      margin + 10,
+      y2 + 59
+    );
+  }
 
-  y2 += 68;
+  y2 += identity.printNotes ? 79 : 68;
 
   // Signatures / Acceptance Block
   const sigW = (contentWidth - 24) / 2;
@@ -1450,7 +1501,7 @@ export async function downloadDetailedCostEstimationPdf(data: DetailedCostReport
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(120, 113, 108);
-  doc.text('PulpaCraft MRP · Mermeladas Artesanales del Valle C.A.', margin + sigW / 2, y2 + 58, { align: 'center' });
+  doc.text(identity.companyName, margin + sigW / 2, y2 + 58, { align: 'center' });
   doc.text('Firma, Sello de la Empresa y RIF', margin + sigW + 24 + sigW / 2, y2 + 58, { align: 'center' });
 
   // Footers on both pages
@@ -1462,7 +1513,7 @@ export async function downloadDetailedCostEstimationPdf(data: DetailedCostReport
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(168, 162, 158);
-    doc.text('PulpaCraft MRP · Reporte Oficial de Estimación de Costos & Precios MTO', margin, pageHeight - 10);
+    doc.text(`${identity.companyName} · Reporte Oficial de Estimación de Costos & Precios MTO`, margin, pageHeight - 10);
     doc.text(`Página ${i} de ${totalPages}`, pageWidth - margin, pageHeight - 10, { align: 'right' });
   }
 

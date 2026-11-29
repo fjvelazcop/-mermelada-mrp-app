@@ -28,6 +28,10 @@ export function validateMovementReference(
 
 export interface StockConsolidationRow {
   material: RawMaterial;
+  /** Presentación/tamaño inferido del nombre del insumo (5 kg, 300 g, 58 mm...). */
+  presentationLabel: string;
+  /** Existencia en unidades; null para insumos medidos por peso. */
+  unitQuantity: number | null;
   stockKg: number;
   valueUsd: number;
   valueBs: number;
@@ -43,6 +47,8 @@ export interface StockConsolidationGroup {
   stockKg: number;
   valueUsd: number;
   valueBs: number;
+  /** Detalle por insumo, conservado dentro del Reporte Oficial. */
+  rows: StockConsolidationRow[];
 }
 
 export interface StockConsolidation {
@@ -60,6 +66,34 @@ export interface StockConsolidationInput {
   exchangeRate: number;
   todayIso: string;
   categoryLabel: (code: string) => string;
+}
+
+const PRESENTATION_SIZE_PATTERNS: {pattern: RegExp; format: (value: string) => string}[] = [
+  {pattern: /(\d+(?:[.,]\d+)?)\s*kg\b/gi, format: (value) => `${value.replace(',', '.')} kg`},
+  {pattern: /(\d+(?:[.,]\d+)?)\s*g\b/gi, format: (value) => `${value.replace(',', '.')} g`},
+  {pattern: /(\d+(?:[.,]\d+)?)\s*mm\b/gi, format: (value) => `${value.replace(',', '.')} mm`},
+  {pattern: /(\d+(?:[.,]\d+)?)\s*L\b/g, format: (value) => `${value.replace(',', '.')} L`},
+];
+
+/**
+ * Deriva la presentación desde el nombre del insumo (y sus notas) sin tocar el
+ * esquema: etiquetas y envases ya se registran discriminados por tamaño en el
+ * nombre. Se elige la primera mención de tamaño; `unidades` solo se usa como
+ * último recurso (p. ej. «Capacidad 24 unidades 250g» debe mostrar «250 g»).
+ */
+export function presentationLabelForMaterial(material: RawMaterial): string {
+  const source = `${material.name} ${material.notes || ''}`;
+  const sizes = PRESENTATION_SIZE_PATTERNS.flatMap(({pattern, format}) =>
+    [...source.matchAll(pattern)].map((match) => ({
+      index: match.index ?? 0,
+      label: format(match[1]),
+    }))
+  );
+  if (sizes.length) {
+    return sizes.sort((a, b) => a.index - b.index)[0].label;
+  }
+  const units = source.match(/(\d+)\s*unidades\b/i);
+  return units ? `${units[1]} unidades` : 'Sin presentación';
 }
 
 /**
@@ -91,6 +125,9 @@ export function buildStockConsolidation(
           : 0;
     return {
       material,
+      presentationLabel: presentationLabelForMaterial(material),
+      unitQuantity:
+        material.unit === 'kg' || material.unit === 'g' ? null : material.currentStock,
       stockKg: Number(kg.toFixed(2)),
       valueUsd: Number((material.currentStock * material.costPerUnit).toFixed(2)),
       valueBs: Number(
@@ -124,8 +161,10 @@ function buildConsolidationResult(
         stockKg: 0,
         valueUsd: 0,
         valueBs: 0,
+        rows: [],
       };
     group.materialCount += 1;
+    group.rows.push(row);
     group.stockKg += row.stockKg;
     group.valueUsd += row.valueUsd;
     group.valueBs += row.valueBs;
@@ -165,6 +204,8 @@ export function filterStockConsolidation(
     const haystack = [
       row.material.code,
       row.material.name,
+      row.presentationLabel,
+      row.presentationLabel.replace(/\s+/g, ''),
       row.material.category,
       options.categoryLabel(row.material.category),
     ]

@@ -14,6 +14,7 @@ import {
   normalizePresentationUnits,
   reconcileSheet,
   requiresManualPresentationUnits,
+  resolveMarmitaUnits,
   sumPresentationUnits,
 } from './manual-sheet-calculations';
 
@@ -168,6 +169,60 @@ describe('manual sheet calculations', () => {
       expect(calculateObtainedUnits(-5, 20)).toBe(0);
       expect(calculateObtainedUnits(10, 0)).toBe(0);
       expect(calculateObtainedUnits(Number.NaN, 20)).toBe(0);
+    });
+  });
+
+  describe('resolveMarmitaUnits', () => {
+    const galon = {id: 'galon5', presentationKg: 5};
+    const manualGalon = [{presentationId: 'galon5', units: 77}];
+
+    it('deriva las unidades desde kilos cuando no hay captura manual', () => {
+      expect(
+        resolveMarmitaUnits({
+          totalKg: 487.35,
+          presentations: [galon],
+          presentationUnits: [{presentationId: 'galon5', units: 999}],
+        })
+      ).toBe(97.47);
+    });
+
+    it('respeta las unidades capturadas con una sola presentación', () => {
+      expect(
+        resolveMarmitaUnits({
+          totalKg: 487.35,
+          presentations: [galon],
+          presentationUnits: manualGalon,
+          preferManualUnits: true,
+        })
+      ).toBe(77);
+    });
+
+    it('aplica explícitamente el cálculo por kilos cuando se solicita', () => {
+      expect(
+        resolveMarmitaUnits({
+          totalKg: 487.35,
+          presentations: [galon],
+          presentationUnits: manualGalon,
+          preferManualUnits: false,
+        })
+      ).toBe(97.47);
+    });
+
+    it('con varias presentaciones siempre suma la captura manual', () => {
+      expect(
+        resolveMarmitaUnits({
+          totalKg: 466.57,
+          presentations: [
+            {id: 'frasco300', presentationKg: 0.3},
+            {id: 'cunete', presentationKg: 20},
+          ],
+          presentationUnits: [
+            {presentationId: 'frasco300', units: 1},
+            {presentationId: 'cunete', units: 19},
+          ],
+          preferManualUnits: false,
+        })
+      ).toBe(20);
     });
   });
 

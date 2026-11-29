@@ -376,6 +376,14 @@ describe('normalized SQLite schema', () => {
       paymentCondition: 'contado',
       paymentAccountCode: account.code,
     } as Parameters<typeof dbInstance.addInventoryMovement>[0]);
+    const movementEntry = dbInstance
+      .getAccountingEntries()
+      .find((item) => item.sourceType === 'inventario' && item.sourceId === movement.id)!;
+    dbInstance.confirmAccountingEntry(movementEntry.id, {
+      userId: 'usr-admin-test',
+      userName: 'Administrador de prueba',
+      userRole: 'admin',
+    });
     dbInstance.persist();
 
     const state = loadRelationalState()!;
@@ -411,7 +419,11 @@ describe('normalized SQLite schema', () => {
         {accountCode: '1.01.02', credit: 100},
       ],
     });
-    dbInstance.confirmAccountingEntry(entry.id);
+    dbInstance.confirmAccountingEntry(entry.id, {
+      userId: 'usr-admin-test',
+      userName: 'Administrador de prueba',
+      userRole: 'admin',
+    });
     dbInstance.closeAccountingPeriod('2026-07');
     dbInstance.persist();
 

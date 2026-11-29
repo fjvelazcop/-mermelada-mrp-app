@@ -209,7 +209,7 @@ queda como preparación, sin emisión real. Soportes:
 - [ ] Los módulos especializados no están implementados; al desarrollarlos se deben proteger rutas y API por rol, no solo ocultar menús.
 - [x] Existen pruebas de regresión para alícuotas, exentos, no sujetos, redondeos, anulaciones y notas.
 - [x] Todo asiento contable está balanceado, usa cuentas activas y conserva auditoría al anularse.
-- [x] Los asientos automáticos son idempotentes por `sourceType + sourceId` y un período cerrado bloquea nuevos asientos.
+- [x] Los asientos propuestos son idempotentes por `sourceType + sourceId`, nacen en `borrador` (preaprobación) y requieren aprobación explícita; un período cerrado bloquea nuevos asientos.
 - [x] El módulo `accounting` tiene RBAC propio y las rutas `/api/payables*` permanecen bajo `expenses`.
 - [x] Los libros contables provisionales se generan con metadatos, control, hash y firma; Retenciones permanece vacío y sin cálculo de impuestos.
 - [ ] Completar revisión dedicada de RIF/datos fiscales, credenciales y secretos hardcodeados antes de certificar este criterio.
@@ -294,7 +294,7 @@ saldo inicial y libros formales en #13.
 |---|---|
 | Migración v14 | Tablas `accounts`, `accounting_entries`, `accounting_entry_lines`, `accounting_periods`; columnas `accounting_enabled`, `vat_withholding_enabled`, `islr_withholding_enabled` en `fiscal_settings`. Respaldo previo: `backups/mermelada-2026-11-22T01-46-31-760Z.db`. |
 | Plan de cuentas | 35 cuentas base sembradas en bases nuevas y existentes; CRUD de cuentas adicionales; cuentas base no eliminables. |
-| Asientos | Validación de balanceo, cuenta activa y período abierto; estados `borrador`/`confirmado`/`anulado`; auditoría con motivo. Hooks automáticos en gasto, inventario, factura fiscal, cobro y pago CxP con idempotencia por `sourceType + sourceId`. |
+| Asientos | Validación de balanceo, cuenta activa y período abierto; estados `borrador`/`confirmado`/`anulado`; auditoría con motivo. Hooks en gasto, inventario, factura fiscal, cobro y pago CxP proponen asientos en `borrador` (preaprobación) con idempotencia por `sourceType + sourceId`; solo admin/master aprueba de forma explícita. |
 | Períodos | Creación automática mensual, cierre y reapertura restringidos a admin/master. |
 | API/OpenAPI | 8 paths `/api/accounting/*` y esquemas `Account`, `AccountInput`, `AccountUpdate`, `AccountingEntry`, `AccountingEntryLine`, `AccountingEntryInput`, `AccountingPeriod`. |
 | UI | Módulo top-level **Contabilidad** con pestañas Plan de Cuentas, Asientos/Diario, Períodos y Retenciones bloqueada; export CSV/Excel del Diario. |

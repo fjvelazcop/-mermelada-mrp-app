@@ -58,13 +58,34 @@ describe('Contenido de ayuda por módulo', () => {
     expect(text).not.toContain('Preparar producto nuevo');
   });
 
-  it('mantiene la nota del cierre #13 de forma uniforme en todos los módulos que la mencionan', () => {
+  it('mantiene la nota operativa del cierre #13 de forma uniforme en todos los módulos que la mencionan', () => {
     const note =
-      'El cierre #13 continúa en BORRADOR/PRUEBA – PROVISIONAL – PENDIENTE DE VALIDACIÓN CONTABLE; no activar SENIAT, v17 fiscal, retenciones ni facturación digital.';
+      'El cierre #13 opera con los criterios confirmados y el plan VEN-NIF adoptado; quedan soportes puntuales por cargar en el histórico. No activar SENIAT, v17 fiscal, retenciones ni facturación digital.';
     for (const content of Object.values(MODULE_HELP)) {
       const text = JSON.stringify(content);
       if (text.includes('cierre #13')) expect(text).toContain(note);
     }
+  });
+
+  it('usa lenguaje operativo en la ayuda sin la antigua leyenda de borrador o provisional', () => {
+    const text = JSON.stringify(MODULE_HELP);
+    expect(text).not.toContain('BORRADOR/PRUEBA');
+    expect(text).not.toContain('BORRADOR / PRUEBA');
+    expect(text).not.toContain('borrador/provisional');
+    expect(text).not.toContain('borrador/prueba');
+    expect(text).not.toContain('PENDIENTE DE VALIDACIÓN CONTABLE');
+    expect(text).toContain('plan VEN-NIF adoptado');
+    expect(text).toContain('libros se generan en modo operativo');
+  });
+
+  it('no afirma que los asientos operativos se aprueban automáticamente', () => {
+    const text = JSON.stringify(MODULE_HELP);
+
+    expect(text).not.toContain('se confirman solos');
+    expect(text).not.toContain('asientos automáticos quedan confirmado');
+    expect(text).toContain('preaprobación');
+    expect(text).toContain('requieren aprobación explícita');
+    expect(text).toContain('no suma a saldos, libros ni estados financieros');
   });
 
   it('devuelve el contenido genérico para claves no registradas', () => {

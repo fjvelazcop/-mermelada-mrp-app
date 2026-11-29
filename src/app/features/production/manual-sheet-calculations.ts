@@ -301,6 +301,41 @@ export function calculateMarmitaPresentationUnits(
   ];
 }
 
+export interface MarmitaUnitResolutionInput {
+  totalKg: number;
+  presentations: PresentationWeight[];
+  presentationUnits?: PresentationUnitAssignment[];
+  /** Manual capture wins over the kilos-derived estimate when enabled. */
+  preferManualUnits?: boolean;
+}
+
+/**
+ * Units of one marmita using the sheet's source-of-truth rules.
+ *
+ * - Several presentations: the manual distribution is always the source.
+ * - One presentation: a manual capture is kept when `preferManualUnits` is on;
+ *   otherwise the units are derived from kilos totales ÷ peso por envase.
+ *
+ * This keeps `calculateMarmitaPresentationUnits` untouched for existing
+ * consumers while the UI can prioritise what the operator actually packed.
+ */
+export function resolveMarmitaUnits(input: MarmitaUnitResolutionInput): number {
+  const {presentations, presentationUnits} = input;
+  if (presentations.length === 0) return 0;
+  if (requiresManualPresentationUnits(presentations)) {
+    return sumPresentationUnits(presentationUnits || []);
+  }
+
+  const line = presentations[0];
+  if (input.preferManualUnits) {
+    const manual = (presentationUnits || []).find(
+      (item) => item.presentationId === line.id
+    );
+    if (manual) return roundSheetValue(nonNegative(manual.units));
+  }
+  return calculateObtainedUnits(input.totalKg, line.presentationKg);
+}
+
 /** Units represented by kilos totales for a given presentation. */
 export interface PresentationKilosEstimate {
   id: string;

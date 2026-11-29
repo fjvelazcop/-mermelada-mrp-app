@@ -61,7 +61,10 @@
 
       <!-- Functional Requirements Table -->
       <div class="bg-white border border-stone-200 rounded-xl p-6 shadow-xs">
-        <h2 class="text-lg font-bold text-stone-900 mb-4">Requerimientos Funcionales (RF)</h2>
+        <h2 class="text-lg font-bold text-stone-900 mb-1">Requerimientos Funcionales (RF)</h2>
+        <p class="text-xs text-stone-500 mb-4">
+          RF-01 a RF-11 vigentes y RF-12 a RF-19 incorporados en la versión 2 (issue #13). Estado operativo actualizado; sin módulos fiscales activos.
+        </p>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs border-collapse">
             <thead>
@@ -69,78 +72,51 @@
                 <th class="py-2.5 px-3 font-bold w-20">ID</th>
                 <th class="py-2.5 px-3 font-bold w-48">Módulo</th>
                 <th class="py-2.5 px-3 font-bold">Descripción Funcional</th>
-                <th class="py-2.5 px-3 font-bold w-32">Criterio de Aceptación</th>
+                <th class="py-2.5 px-3 font-bold w-64">Criterio de Aceptación</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-stone-100 text-stone-700">
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-01</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Inventario Materia Prima</td>
-                <td class="py-2.5 px-3">Registro de materias primas categorizadas: Fruta fresca, Químicos/Aditivos (Pectina cítrica HM, Ácido cítrico, Benzoato de sodio) y Empaques (Frascos 250g, Frascos 1000g, Tapas twist-off, Etiquetas).</td>
-                <td class="py-2.5 px-3">Stock actualizado en tiempo real con alertas si cae por debajo del mínimo de seguridad.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-02</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Inventario Producto Terminado</td>
-                <td class="py-2.5 px-3">Control de existencias de mermelada terminada según presentación: Frasco 250 g, Frasco 300 g, Frasco 1000 g, Galón 5 kg, Caja 6 kg, Cuñete 20 kg y Caja 20 kg. Discriminación entre stock físico, reservado para pedidos y libre despacho.</td>
-                <td class="py-2.5 px-3">Trazabilidad por número de lote único asignado al envasar.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-03</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Recetas & BOM</td>
-                <td class="py-2.5 px-3">Definición de fórmulas maestras (Bill of Materials) indicando cantidades exactas de insumos requeridas por lote (ej. lote de 50 frascos de 250g o lote de 20 frascos de 1kg), minutos de cocción y costo de servicios.</td>
-                <td class="py-2.5 px-3">Comprobación automática de viabilidad de insumos antes de autorizar cocción.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-04</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Descuento Atómico en Cocción</td>
-                <td class="py-2.5 px-3">Al procesar una Orden de Producción, descontar automáticamente las cantidades exactas de materia prima del almacén e ingresar el producto terminado correspondiente.</td>
-                <td class="py-2.5 px-3">Operación transaccional ACID: no descuenta materias primas si falla el registro del lote.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-05</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Estructura de Costeo Dinámico</td>
-                <td class="py-2.5 px-3">Cálculo de costo unitario por presentación segregando: Materiales directos + Empaques directos + Mano de obra en paila + Costos Indirectos (CIF) + Prorrateo de semanas inactivas.</td>
-                <td class="py-2.5 px-3">Sugerencia de Precios Mayorista (30-40% margen) y Minorista (45-55% margen).</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-06</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Gestión de Semanas Inactivas</td>
-                <td class="py-2.5 px-3">Registro de periodos sin producción (causas: mantenimiento preventivo, veda/escasez de fruta, acumulación de inventario) contabilizando la nómina pagada como costo fijo no absorbido.</td>
-                <td class="py-2.5 px-3">Visualización del impacto directo en el margen bruto anual acumulado.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-07</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Ventas & Despacho MTO</td>
-                <td class="py-2.5 px-3">Registro de pedidos de clientes comerciales. Si no hay suficiente stock libre en almacén, generar con un clic la Orden de Producción correspondiente ligada al pedido.</td>
-                <td class="py-2.5 px-3">Trazabilidad desde el pedido comercial hasta la orden de cocción.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-08</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Emisión de Notas de Entrega</td>
-                <td class="py-2.5 px-3">Generación e impresión formal de Notas de Entrega con membrete de la empresa, RIF, número consecutivo, desglose de ítems, lotes despachados y espacios de firma de recibido.</td>
-                <td class="py-2.5 px-3">Descuenta el producto terminado del almacén al emitir la nota física.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-09</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Preparación Fiscal</td>
-                <td class="py-2.5 px-3">Estructura base para Facturación Fiscal: número de control, alícuotas de IVA parametrizables, prefijo fiscal y datos de imprenta digital para homologación tributaria.</td>
-                <td class="py-2.5 px-3">Diseño modular desacoplado listo para conexión con impresoras o APIs fiscales.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-10</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Reportes & Dashboard</td>
-                <td class="py-2.5 px-3">Comparativo mensual de ventas (Agosto, Septiembre, Octubre), rotación de inventario por presentación (Pequeña 250g vs Grande 1000g) y reporte de rentabilidad por lote.</td>
-                <td class="py-2.5 px-3">Cálculo de margen neto y ratios de rentabilidad en tiempo real.</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-3 font-mono font-bold text-stone-900">RF-11</td>
-                <td class="py-2.5 px-3 font-semibold text-stone-800">Monitoreo Cambiario Venezuela (USD / USDT)</td>
-                <td class="py-2.5 px-3">Registro diario y visible en dashboard de cotizaciones USD (BCV oficial) y USDT (Binance P2P / mercado). Sincronización continua y búsqueda activa durante las dos ventanas de actualización financiera en Venezuela: 8:00 AM a 10:00 AM y 12:30 PM a 3:00 PM.</td>
-                <td class="py-2.5 px-3">Almacenamiento de histórico diario, cálculo de variaciones porcentuales y calculadora rápida de conversión a Bolívares.</td>
-              </tr>
+              @for (rf of functionalRequirements; track rf.id) {
+                <tr>
+                  <td class="py-2.5 px-3 font-mono font-bold text-stone-900">{{ rf.id }}</td>
+                  <td class="py-2.5 px-3 font-semibold text-stone-800">{{ rf.module }}</td>
+                  <td class="py-2.5 px-3">{{ rf.description }}</td>
+                  <td class="py-2.5 px-3">{{ rf.acceptance }}</td>
+                </tr>
+              }
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- Estado operativo y decisiones fiscales -->
+      <div class="bg-white border border-stone-200 rounded-xl p-6 shadow-xs">
+        <h2 class="text-lg font-bold text-stone-900 mb-1">Estado operativo y decisiones fiscales</h2>
+        <p class="text-xs text-stone-500 mb-4">
+          Decisiones registradas en el sistema. No activan SENIAT, v17 fiscal, retenciones ISLR/IVA, IGTF ni facturación digital.
+        </p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          @for (item of fiscalDecisionStatus; track item.concept) {
+            <div
+              class="p-4 rounded-lg border"
+              [class.bg-amber-50]="item.highlight"
+              [class.border-amber-200]="item.highlight"
+              [class.bg-stone-50]="!item.highlight"
+              [class.border-stone-200]="!item.highlight"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <span class="font-bold text-stone-900 text-sm">{{ item.concept }}</span>
+                <span
+                  class="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full whitespace-nowrap"
+                  [class.bg-amber-100]="!!item.highlight"
+                  [class.text-amber-900]="!!item.highlight"
+                  [class.bg-stone-200]="!item.highlight"
+                  [class.text-stone-700]="!item.highlight"
+                >{{ item.state }}</span>
+              </div>
+              <p class="text-xs text-stone-600 mt-2 leading-relaxed">{{ item.rule }}</p>
+            </div>
+          }
         </div>
       </div>
 

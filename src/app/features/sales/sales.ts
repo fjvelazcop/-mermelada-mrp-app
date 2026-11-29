@@ -8,6 +8,7 @@ import {DeliveryNote, FiscalPaymentMethod, FiscalSaleCondition, FinishedGood, Pr
 import {VeCurrencyPipe, VeNumberPipe, formatVeNumber} from '../../core/pipes/ve-currency.pipe';
 import {VENEZUELAN_BANKS, bankLabel, findBank} from '../../core/data/venezuelan-banks';
 import {exportToCsv, exportToExcel, exportToPdf, downloadDeliveryNotePdf} from '../../core/utils/export.utils';
+import {resolveFiscalIdentity} from '../../core/utils/fiscal-document.utils';
 import {defaultDocumentRate} from '../../core/utils/exchange-rate.utils';
 import {FiscalInvoicesComponent} from '../fiscal-invoices/fiscal-invoices';
 import {AccountsReceivableComponent} from '../accounts-receivable/accounts-receivable';
@@ -829,6 +830,7 @@ export class SalesComponent {
     const cust = this.customers().find(c => c.taxId === note.customerTaxId || c.businessName === note.customerName);
     const toEmail = cust?.email || '';
     const totalBs = note.totalBs || (note.total * rate);
+    const issuer = resolveFiscalIdentity(this.fiscalSettings());
 
     const itemsSummary = note.items.map(i => `• ${i.description} (${i.presentationLabel}): ${i.quantity} uds - $${i.subtotal.toFixed(2)}`).join('\n');
 
@@ -853,8 +855,8 @@ Agradecemos su confianza comercial.
 
 Atentamente,
 Departamento de Logística & Facturación
-PulpaCraft MRP · Mermeladas Artesanales del Valle C.A.
-RIF: J-40899231-0`
+${issuer.companyName}
+RIF: ${issuer.companyTaxId}`
     );
 
     if (typeof window !== 'undefined') {
@@ -949,6 +951,7 @@ RIF: J-40899231-0`
       headers,
       rows,
       {
+        fiscal: this.fiscalSettings(),
         moneda: isBs ? 'Bolívares (Bs.)' : 'Dólares Americanos (USD)',
         tasaCambio: `Tasa referencial: Bs. ${formatVeNumber(this.api.exchangeRates()?.currentUsd || 48.35, 2)}`,
       }
@@ -989,6 +992,7 @@ RIF: J-40899231-0`
     void exportToPdf({
       title: 'Reporte Oficial de Pedidos de Venta',
       subtitle: `Registro comercial expresado en ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'}`,
+      fiscal: this.fiscalSettings(),
       exchangeRateUsed: rate,
       currencyLabel: isBs ? 'Bolívares (Bs.)' : 'Dólares Americanos (USD)',
       headers,
@@ -1088,6 +1092,7 @@ RIF: J-40899231-0`
       headers,
       rows,
       {
+        fiscal: this.fiscalSettings(),
         moneda: isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)',
         tasaCambio: `Tasa referencial: Bs. ${formatVeNumber(this.api.exchangeRates()?.currentUsd || 48.35, 2)}`,
       }
@@ -1130,6 +1135,7 @@ RIF: J-40899231-0`
     void exportToPdf({
       title: 'Reporte de Despacho y Notas de Entrega Emitidas',
       subtitle: `Control de entregas físicas expresado en ${isBs ? 'Bolívares (Bs.)' : 'Dólares (USD)'}`,
+      fiscal: this.fiscalSettings(),
       exchangeRateUsed: rate,
       currencyLabel: isBs ? 'Bolívares (Bs.)' : 'Dólares Americanos (USD)',
       headers,

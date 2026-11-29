@@ -536,10 +536,10 @@
           <div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3 border-b border-stone-300 pb-4 sm:pb-5">
             <div>
               <h2 class="text-lg sm:text-xl font-bold tracking-tight text-stone-900 uppercase">
-                {{ fiscalSettings()?.companyName || 'Mermeladas Artesanales del Valle C.A.' }}
+                {{ fiscalSettings()?.companyName || 'Razón social pendiente' }}
               </h2>
-              <span class="text-xs font-mono text-stone-600 block">RIF: {{ fiscalSettings()?.companyTaxId }}</span>
-              <span class="text-xs text-stone-500 block max-w-xs mt-1">{{ fiscalSettings()?.fiscalAddress }}</span>
+              <span class="text-xs font-mono text-stone-600 block">RIF: {{ fiscalSettings()?.companyTaxId || 'RIF pendiente' }}</span>
+              <span class="text-xs text-stone-500 block max-w-xs mt-1">{{ fiscalSettings()?.fiscalAddress || 'Dirección fiscal pendiente' }}</span>
               <span class="text-[11px] text-amber-800 font-medium block mt-1">Autorización Sanitaria MPPS #DR-2026-9921</span>
             </div>
             <div class="text-left sm:text-right shrink-0">
