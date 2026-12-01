@@ -140,9 +140,9 @@ anularla o eliminarla. El flujo tiene tres pasos consecutivos:
    una activa, la planilla se precarga con todos sus datos —incluidos lote,
    producto y `EXP`—; no vuelva a capturar marmitas, presentaciones ni insumos.
    Para corregir la estructura, edítela en el Paso 1 y vuelva a cargarla.
-3. En el Paso 1 se completan las seis marmitas fijas con cestas/base, guayaba,
-   azúcar, almidón, químico (g), ácido (g), agua/gasoil, hora finalizada y marca
-   de reproceso. Justo encima de la tabla puede **discriminar el insumo concreto**
+3. En el Paso 1 se completan las seis marmitas fijas con **cestas de guayaba**,
+   guayaba, azúcar, almidón, químico (g), ácido (g), agua/gasoil, hora finalizada
+   y marca de reproceso. Justo encima de la tabla puede **discriminar el insumo concreto**
    para almidón, químico y ácido. Por defecto se usan los insumos históricos
    (`rm-20`, `rm-3`, `rm-4`); si elige otro del maestro, el costo y el descuento
    de stock se convierten automáticamente entre `g` y `kg`.
@@ -150,7 +150,15 @@ anularla o eliminarla. El flujo tiene tres pasos consecutivos:
    químico + ácido) × rendimiento*; el agua/gasoil es consumo de proceso y no
    suma masa. **Cant. obtenida** se calcula como *kilos totales ÷ peso por
    envase*. Ambos valores pueden corregirse manualmente y se recalculan cuando
-   cambia una base relevante.
+   cambia una base relevante. La captura manual manda: si escribe 77,5 unidades
+   y 385 kg con un envase de 5 kg, el sistema conserva ambos valores y marca
+   la diferencia de 2,5 kg en la matriz; no reescribe lo que el operario capturó.
+   Las **cestas de guayaba** se suman en el pie de la tabla y se contrastan con
+   los kilos de guayaba capturados mediante el peso editable **kg/cesta**. Ese
+   contraste es informativo: tolerancia visible, equivalente inverso y botón
+   **usar en guayaba kg**. El botón reemplaza la guayaba de cada marmita por
+   *cestas × kg/cesta* y actualiza la estructura; no cambia unidades, merma,
+   consumo de inventario ni la tarifa del producto terminado.
 4. Registre cada presentación (peso por envase) y el rendimiento (%). La
    **matriz de unidades por marmita y presentación** permite capturar las
    unidades de cada presentación en cada marmita; una marmita puede tener varias
@@ -158,6 +166,18 @@ anularla o eliminarla. El flujo tiene tres pasos consecutivos:
    icono de check al final de cada fila marca la **marmita activa** y resalta su
    fila en la tabla principal. La columna **Unidades** de cada presentación y la
    tabla principal quedan sincronizadas: editar en cualquiera actualiza la otra.
+   El desplegable **Marmita activa para capturar unidades** define dónde escribe
+   el campo *Unidades* de cada presentación; debajo de cada presentación se ven
+   las unidades de M1 a M6. Para aplicar la sugerencia *kilos ÷ peso por envase*
+   a todas las marmitas de una sola presentación, use **Usar kg en todas**; es
+   una acción explícita que reemplaza capturas anteriores y actualiza la estructura.
+   Al cargar una estructura, las marmitas con todas sus unidades en `0` reciben
+   una sugerencia desde sus propios kilos: M2 a M6 dejan de quedar vacías y las
+   unidades mayores que cero capturadas se conservan. Con varias presentaciones,
+   la **presentación activa** es la que recibe los kilos aún no asignados: use
+   **Completar M{activa} con kg restantes** para convertir
+   `(kilos totales − kilos asignados) ÷ kg de la presentación activa`. Las celdas
+   sugeridas se marcan con **sugerido** y las capturadas con **manual**.
 5. El sistema calcula en tiempo real los totales por marmita, por presentación y
    el total general (unidades y kilos), el costo de insumos y empaques, el valor
    de producción con las tarifas vigentes y avisa si los kilos asignados a una

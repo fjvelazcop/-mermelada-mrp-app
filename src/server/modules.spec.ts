@@ -490,6 +490,7 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     marmitas: [1, 2, 3, 4, 5, 6].map((n) => structureRow(n)),
     packaging: {
       presentationKg: 5,
+      kgPerBasket: 29.62,
       cunetes: 0,
       cajas: 0,
       rendimiento: 88.6,
@@ -538,6 +539,9 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     expect(createdStructure.response.status).toBe(201);
     const structureId = String(createdStructure.body['id']);
     expect(createdStructure.body['status']).toBe('activa');
+    expect(
+      (createdStructure.body['packaging'] as JsonBody | undefined)?.['kgPerBasket']
+    ).toBe(29.62);
 
     const afterStructureStock = (await request('/api/inventory/raw-materials'))
       .body as unknown as { id: string; currentStock: number }[];
@@ -567,6 +571,8 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     expect(sheet['sourceLotStructureId']).toBe(structureId);
     expect((sheet['marmitas'] as JsonBody[])[0]['obtainedUnits']).toBe(3);
     expect((sheet['marmitas'] as JsonBody[])[0]['totalKg']).toBe(60);
+    expect((sheet['totals'] as JsonBody)['basketsBase']).toBe(6);
+    expect((sheet['packaging'] as JsonBody)['kgPerBasket']).toBe(29.62);
     expect(body['operatorNotes'] as string).toContain('Paso 1');
     expect(body['status']).toBe('borrador');
 

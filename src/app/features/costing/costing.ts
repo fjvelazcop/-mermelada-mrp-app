@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnInit,
   PLATFORM_ID,
   computed,
   effect,
@@ -15,18 +16,27 @@ import {ModuleHelpComponent} from '../../shared/components/module-help/module-he
 import {VeCurrencyPipe, formatVeNumber} from '../../core/pipes/ve-currency.pipe';
 import {exportToCsv, exportToExcel, downloadDetailedCostEstimationPdf} from '../../core/utils/export.utils';
 import {resolveFiscalIdentity} from '../../core/utils/fiscal-document.utils';
+import {basketsFromKg} from '../../core/utils/basket-quantity.utils';
+import {lotCorrelative, suggestNextLotNumber} from '../../core/utils/lot-number.utils';
 import {
   RawMaterialCostItem,
   PackagingCostItem,
+  ProductionLotStructure,
   SampleCostItem,
   FixedExpenseItem,
   WorkerPayrollItem,
 } from '../../core/models/erp.models';
 import {
   COSTING_STORAGE_KEY,
+  displayUnitCostForMaterial as computeDisplayUnitCost,
   parseCostingSnapshot,
+  purchaseCostsFromRawMaterials,
+  updateRawMaterialFieldValue,
+  withPersistedPurchaseCosts,
   type CostingSnapshot,
+  type RawMaterialEditableField,
 } from './costing-storage.utils';
+import {costingValuesFromLotStructure} from './costing-lot-structure.utils';
 
 export type CostingMobileTab =
   | 'summary'
@@ -41,7 +51,7 @@ export type CostingMobileTab =
   imports: [DecimalPipe, MatIconModule, ReactiveFormsModule, VeCurrencyPipe, ModuleHelpComponent],
   templateUrl: './costing.html',
 })
-export class CostingComponent {
+export class CostingComponent implements OnInit {
   public api = inject(ErpApiService);
 
   public currencyMode = signal<'USD' | 'Bs'>('USD');
@@ -57,6 +67,29 @@ export class CostingComponent {
   public hasUnsavedChanges = signal(false);
   public lastSavedAt = signal<string | null>(null);
   public canSaveCosting = computed(() => this.api.hasPermission('costing', 'canEdit'));
+  /** Estructura del Paso 1 guardada más recientemente, lista para cargar aquí. */
+  public latestLotStructure = computed<ProductionLotStructure | null>(() => {
+    const structures = this.api.lotStructures();
+    if (!structures.length) return null;
+    return [...structures].sort((a, b) => {
+      const byTimestamp = this.lotStructureTimestamp(b) - this.lotStructureTimestamp(a);
+      return (
+        byTimestamp ||
+        lotCorrelative(b.lotNumber, b.productionDate) -
+          lotCorrelative(a.lotNumber, a.productionDate)
+      );
+    })[0];
+  });
+  public nextLotNumber = computed(() =>
+    suggestNextLotNumber(
+      [...this.api.lotStructures(), ...this.api.productionOrders()],
+      this.latestLotStructure()?.productionDate || new Date().toISOString().slice(0, 10)
+    )
+  );
+  /** Correlativo simple para la etiqueta del botón: «Lote 99». */
+  public nextLotCorrelative = computed(() =>
+    lotCorrelative(this.nextLotNumber(), this.latestLotStructure()?.productionDate)
+  );
   public savedAtLabel = computed(() => {
     const savedAt = this.lastSavedAt();
     return savedAt ? `Guardado ${savedAt.slice(0, 10)} ${savedAt.slice(11, 16)} UTC` : 'Valores de referencia';
@@ -416,6 +449,22 @@ export class CostingComponent {
     });
   }
 
+  public ngOnInit(): void {
+    void this.api.refreshLotStructures();
+  }
+
+  private lotStructureTimestamp(structure: ProductionLotStructure): number {
+    const raw = structure.updatedAt || structure.createdAt || structure.productionDate;
+    const timestamp = Date.parse(raw || '');
+    return Number.isFinite(timestamp) ? timestamp : 0;
+  }
+
+  private applySavedPurchaseCosts(): void {
+    this.rawMaterials.update((items) =>
+      withPersistedPurchaseCosts(items, this.savedSnapshot?.purchaseCostByMaterialId)
+    );
+  }
+
   // --- GUARDADO LOCAL EXPLÍCITO ---
 
   private readStoredSnapshot(): CostingSnapshot | null {
@@ -438,6 +487,7 @@ export class CostingComponent {
       packagingBalde15k: this.packagingBalde15k().map((item) => ({...item})),
       samples: this.samples().map((item) => ({...item})),
       rawMaterials: this.rawMaterials().map((item) => ({...item})),
+      purchaseCostByMaterialId: purchaseCostsFromRawMaterials(this.rawMaterials()),
       workers: this.workers().map((item) => ({...item})),
       fixedExpenses: this.fixedExpenses().map((item) => ({...item})),
       savedAt,
@@ -453,7 +503,9 @@ export class CostingComponent {
     this.packagingGalon.set(snapshot.packagingGalon.map((item) => ({...item})));
     this.packagingBalde15k.set(snapshot.packagingBalde15k.map((item) => ({...item})));
     this.samples.set(snapshot.samples.map((item) => ({...item})));
-    this.rawMaterials.set(snapshot.rawMaterials.map((item) => ({...item})));
+    this.rawMaterials.set(
+      withPersistedPurchaseCosts(snapshot.rawMaterials, snapshot.purchaseCostByMaterialId)
+    );
     this.workers.set(snapshot.workers.map((item) => ({...item})));
     this.fixedExpenses.set(snapshot.fixedExpenses.map((item) => ({...item})));
   }
@@ -481,42 +533,34 @@ export class CostingComponent {
 
   // --- REACTIVE UPDATERS FOR CALCULATION ---
 
-  public updateRawMaterialField(id: string, field: 'costBcv' | 'presentation' | 'cantProduction', rawVal: string | number) {
-    const val = Number(rawVal) || 0;
+  public updateRawMaterialField(
+    id: string,
+    field: RawMaterialEditableField,
+    rawVal: string | number
+  ) {
     this.rawMaterials.update(list =>
-      list.map(item => {
-        if (item.id !== id) return item;
-
-        const updated = {...item, [field]: val};
-        // Recalcular unitCost
-        const pres = updated.presentation > 0 ? updated.presentation : 1;
-        const unitCost = Number((updated.costBcv / pres).toFixed(5));
-        const costPerGram = Number((unitCost / 1000).toFixed(6));
-
-        // Recalcular costPerProduction
-        let costProd = 0;
-        if (item.id === 'rm-1') {
-          // Guayaba: cestas consumidas * costo cesta
-          costProd = Number(((updated.cantProduction / pres) * updated.costBcv).toFixed(2));
-        } else if (item.id === 'rm-2' || item.id === 'rm-3') {
-          // Azúcar o Almidón: sacos consumidos * costo saco
-          costProd = Number(((updated.cantProduction / pres) * updated.costBcv).toFixed(2));
-        } else if (item.id === 'rm-4' || item.id === 'rm-5') {
-          // Químicos (kilos consumidos * costo por kilo)
-          costProd = Number((updated.cantProduction * unitCost).toFixed(2));
-        } else {
-          // Gasoil: litros * costo
-          costProd = Number((updated.cantProduction * unitCost).toFixed(2));
-        }
-
-        return {
-          ...updated,
-          unitCost,
-          costPerGram,
-          costPerProduction: costProd,
-        };
-      })
+      list.map(item =>
+        item.id === id ? updateRawMaterialFieldValue(item, field, rawVal) : item
+      )
     );
+  }
+
+  /**
+   * Guayaba muestra las cestas capturadas por el usuario; si no las hay, las
+   * deriva de `cantProduction ÷ presentación`. Los kilos siguen mandando.
+   */
+  public basketsForMaterial(item: RawMaterialCostItem): number {
+    if (item.id !== 'rm-1') return 0;
+    if ((item.capturedBaskets ?? 0) > 0) return Math.round(item.capturedBaskets as number);
+    return basketsFromKg(item.cantProduction, item.presentation);
+  }
+
+  /**
+   * Guayaba: `cestas × costo de compra` con 4 decimales. El resto de insumos
+   * conserva `costo compra ÷ presentación` y su formato original.
+   */
+  public displayUnitCostForMaterial(item: RawMaterialCostItem): number {
+    return computeDisplayUnitCost(item);
   }
 
   public updatePackagingUnitCost(group: '20k' | 'caja' | 'galon', id: string, rawVal: string | number) {
@@ -593,6 +637,7 @@ export class CostingComponent {
       { id: 'rm-5', description: 'Químico 3 ácido (gr)', costBcv: 59.60, presentation: 25.00, presentationUnit: 'saco (25 kg)', unitCost: 2.3840, costPerGram: 0.00238, cantProduction: 0.750, costPerProduction: 1.79 },
       { id: 'rm-6', description: 'Gasoil', costBcv: 1.00, presentation: 1.00, presentationUnit: 'litro', unitCost: 1.00, costPerGram: 0.001, cantProduction: 90.0, costPerProduction: 90.00 },
     ]);
+    this.applySavedPurchaseCosts();
 
     this.workers.set([
       { id: 'w-1', name: 'Hermes', weeklySalary: 100.00, role: 'Maestro de Marmitas' },
@@ -617,20 +662,47 @@ export class CostingComponent {
     this.api.showToast('Valores restablecidos exactamente como en la hoja de Excel de la Imagen 2.');
   }
 
-  public loadLote72Preset() {
-    // Foto 1: Lote 72, 6 marmitas, 2600 kg producidos (106 cuñetes + 24 cajas)
-    // Guayaba: 64 cestas (1814.80 kg), Azúcar: 1500 kg (30 sacos), Almidón: 150 kg, Químico 2: 1.5kg, Ácido: 1.5kg, Gasoil: 180L
-    this.productionKilosBase.set(2600);
-    this.rawMaterials.set([
-      { id: 'rm-1', description: 'Guayaba (cesta)', costBcv: 14.00, presentation: 28.35, presentationUnit: 'cesta', unitCost: 0.4938, costPerGram: 0.000494, cantProduction: 1814.80, costPerProduction: 896.00 }, // 64 cestas * 14
-      { id: 'rm-2', description: 'Azúcar (saco)', costBcv: 58.00, presentation: 50.00, presentationUnit: 'saco (50 kg)', unitCost: 1.16, costPerGram: 0.00116, cantProduction: 1500.0, costPerProduction: 1740.00 }, // 30 sacos * 58
-      { id: 'rm-3', description: 'Químico 1 Almidón (kg)', costBcv: 38.00, presentation: 25.00, presentationUnit: 'saco (25 kg)', unitCost: 1.52, costPerGram: 0.00152, cantProduction: 150.0, costPerProduction: 228.00 }, // 6 sacos * 38
-      { id: 'rm-4', description: 'Químico 2 (gr)', costBcv: 105.00, presentation: 25.00, presentationUnit: 'saco (25 kg)', unitCost: 4.20, costPerGram: 0.00420, cantProduction: 1.500, costPerProduction: 6.30 },
-      { id: 'rm-5', description: 'Químico 3 ácido (gr)', costBcv: 59.60, presentation: 25.00, presentationUnit: 'saco (25 kg)', unitCost: 2.3840, costPerGram: 0.00238, cantProduction: 1.500, costPerProduction: 3.58 },
-      { id: 'rm-6', description: 'Gasoil', costBcv: 1.00, presentation: 1.00, presentationUnit: 'litro', unitCost: 1.00, costPerGram: 0.001, cantProduction: 180.0, costPerProduction: 180.00 },
-    ]);
+  /** Carga la estructura del Paso 1 guardada más recientemente. */
+  public loadLatestLotStructure(): void {
+    this.loadLotStructureById(this.latestLotStructure()?.id || '');
+  }
 
-    this.api.showToast('Cargado Lote 72 de Marmitas: 2,600 kg totales (106 Cuñetes + 24 Cajas).');
+  /** Carga una estructura guardada específica (Paso 1) en la vista de Costos. */
+  public loadLotStructureById(structureId: string): void {
+    const structure = structureId
+      ? this.api.lotStructures().find((entry) => entry.id === structureId) || null
+      : this.latestLotStructure();
+    if (!structure) {
+      this.api.showToast(
+        'Aún no hay estructuras guardadas. Crea un lote en Producción > Paso 1.',
+        'error'
+      );
+      return;
+    }
+
+    const values = costingValuesFromLotStructure(
+      structure,
+      {
+        productionKilosBase: this.productionKilosBase(),
+        rawMaterials: this.rawMaterials(),
+        packaging20k: this.packaging20k(),
+        packagingCaja20k: this.packagingCaja20k(),
+        packagingGalon: this.packagingGalon(),
+        packagingBalde15k: this.packagingBalde15k(),
+      },
+      this.savedSnapshot?.purchaseCostByMaterialId
+    );
+
+    this.productionKilosBase.set(values.productionKilosBase);
+    this.rawMaterials.set(values.rawMaterials);
+    this.packaging20k.set(values.packaging20k);
+    this.packagingCaja20k.set(values.packagingCaja20k);
+    this.packagingGalon.set(values.packagingGalon);
+    this.packagingBalde15k.set(values.packagingBalde15k);
+
+    this.api.showToast(
+      `Cargada estructura ${structure.lotNumber}; siguiente lote: ${this.nextLotCorrelative()}.`
+    );
   }
 
   // --- MTO SIMULATOR RUNNER ---
@@ -670,7 +742,7 @@ export class CostingComponent {
         rm.description,
         `${rm.presentation} ${rm.presentationUnit}`,
         formatVeNumber(rm.costBcv * mult, 2),
-        formatVeNumber(rm.unitCost * mult, 4),
+        formatVeNumber(this.displayUnitCostForMaterial(rm) * mult, 4),
         formatVeNumber(rm.costPerGram * mult, 5),
         `${rm.cantProduction}`,
         formatVeNumber(rm.costPerProduction * mult, 2),
@@ -724,7 +796,7 @@ export class CostingComponent {
     const rows: (string | number)[][] = [];
 
     for (const rm of this.rawMaterials()) {
-      rows.push([rm.description, `${rm.presentation} ${rm.presentationUnit}`, formatVeNumber(rm.unitCost * mult, 4), rm.cantProduction, formatVeNumber(rm.costPerProduction * mult, 2)]);
+      rows.push([rm.description, `${rm.presentation} ${rm.presentationUnit}`, formatVeNumber(this.displayUnitCostForMaterial(rm) * mult, 4), rm.cantProduction, formatVeNumber(rm.costPerProduction * mult, 2)]);
     }
 
     rows.push(['Total Materia Prima', '', '', this.productionKilosBase(), formatVeNumber(this.totalRawMaterialsCost() * mult, 2)]);

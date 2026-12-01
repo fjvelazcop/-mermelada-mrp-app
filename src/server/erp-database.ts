@@ -2555,6 +2555,7 @@ export class ErpDatabase {
     marmitas: ProductionMarmitaSheetRow[];
     packaging: {
       presentationKg: number;
+      kgPerBasket?: number;
       cunetes: number;
       cajas: number;
       rendimiento?: number;
@@ -2701,6 +2702,7 @@ export class ErpDatabase {
 
     const packaging = {
       presentationKg,
+      kgPerBasket: this.round(input.packaging.kgPerBasket ?? 0, 2) || undefined,
       cunetes: this.round(input.packaging.cunetes, 4),
       cajas: this.round(input.packaging.cajas, 4),
       // La estructura no fija tarifas: la planilla las recalcula con las
@@ -3955,6 +3957,7 @@ export class ErpDatabase {
       marmitas: ProductionMarmitaSheetRow[];
       packaging: {
         presentationKg: number;
+        kgPerBasket?: number;
         cunetes: number;
         cajas: number;
         rendimiento?: number;
@@ -4159,6 +4162,7 @@ export class ErpDatabase {
 
     const totals: ProductionSheetTotals = marmitas.reduce(
       (acc, row) => ({
+        basketsBase: this.round((acc.basketsBase || 0) + row.basketsBase, 4),
         guavaKg: this.round(acc.guavaKg + row.guavaKg, 4),
         sugarKg: this.round(acc.sugarKg + row.sugarKg, 4),
         starchKg: this.round(acc.starchKg + row.starchKg, 4),
@@ -4170,6 +4174,7 @@ export class ErpDatabase {
         mermaKg: this.round((acc.mermaKg || 0) + manualSheetMermaKg(row), 4),
       }),
       {
+        basketsBase: 0,
         guavaKg: 0,
         sugarKg: 0,
         starchKg: 0,
@@ -4508,6 +4513,7 @@ export class ErpDatabase {
         marmitas,
         packaging: {
           presentationKg,
+          kgPerBasket: this.round(input.packaging.kgPerBasket ?? 0, 2) || undefined,
           cunetes,
           cajas,
           rendimiento: yieldPercent,
@@ -4572,6 +4578,7 @@ export class ErpDatabase {
       marmitas: ProductionMarmitaSheetRow[];
       packaging: {
         presentationKg: number;
+        kgPerBasket?: number;
         cunetes: number;
         cajas: number;
         rendimiento?: number;

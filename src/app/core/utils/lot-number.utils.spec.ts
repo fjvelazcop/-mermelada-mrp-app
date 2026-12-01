@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   isCanonicalLotNumber,
+  lotCorrelative,
   lotNumberEquals,
   normalizeLotNumber,
   suggestNextLotNumber,
@@ -34,6 +35,12 @@ describe('lot-number.utils', () => {
   it('conserva códigos legacy no numéricos', () => {
     expect(normalizeLotNumber('L-GUAY-2610-A', DATE, NOW)).toBe('L-GUAY-2610-A');
     expect(normalizeLotNumber('L-TEST-SHEET-01', DATE, NOW)).toBe('L-TEST-SHEET-01');
+  });
+
+  it('extrae el correlativo para etiquetas como «Lote 99»', () => {
+    expect(lotCorrelative('DM26000099', DATE, NOW)).toBe(99);
+    expect(lotCorrelative('98', DATE, NOW)).toBe(98);
+    expect(lotCorrelative('L-GUAY-2610-A', DATE, NOW)).toBe(0);
   });
 
   it('compara lotes después de normalizarlos', () => {

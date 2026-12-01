@@ -357,6 +357,9 @@ const manualProductionSheetOrderBase = z.object({
   marmitas: z.array(manualProductionSheetRowSchema).length(6),
   packaging: z.object({
     presentationKg: positive,
+    // Peso de la cesta de guayaba. Es informativo: no sustituye a los kilos
+    // capturados ni modifica el costo unitario del producto terminado.
+    kgPerBasket: positive.optional(),
     cunetes: money,
     cajas: money,
     // Optional for backward compatibility: older clients omit it and the

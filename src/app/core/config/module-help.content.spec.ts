@@ -29,8 +29,9 @@ describe('Contenido de ayuda por módulo', () => {
     const text = JSON.stringify(costing);
     expect(text).not.toContain('Hoja de Excel');
     expect(text).not.toContain('Hoja Excel');
-    expect(text).toContain('Preset Img 2');
-    expect(text).toContain('Lote 72');
+    expect(text).toContain('Presert');
+    expect(text).toContain('estructura de lote guardada más reciente');
+    expect(text).toContain('siguiente correlativo guardado');
     expect(text).toContain('costing.canExport');
   });
 

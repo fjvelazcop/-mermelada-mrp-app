@@ -69,6 +69,17 @@ export function isCanonicalLotNumber(
   return /^DM\d{2}\d{6}$/.test(normalizeLotNumber(value, productionDate, now));
 }
 
+/** Correlative of a canonical lot, e.g. `DM26000099` -> `99`. */
+export function lotCorrelative(
+  value: string | null | undefined,
+  productionDate?: string,
+  now = new Date()
+): number {
+  const normalized = normalizeLotNumber(value, productionDate, now);
+  const match = new RegExp(`^DM\\d{2}(\\d{${CORRELATIVE_DIGITS}})$`).exec(normalized);
+  return match ? Number(match[1]) : 0;
+}
+
 /** Compare two operator values after canonical normalization. */
 export function lotNumberEquals(
   left: string | null | undefined,

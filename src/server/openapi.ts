@@ -2442,7 +2442,11 @@ const schemas: Record<string, JsonObject> = {
     ],
     properties: {
       number: { type: 'integer', minimum: 1, maximum: 6 },
-      basketsBase: number,
+      basketsBase: {
+        type: 'number',
+        description:
+          'Cestas de guayaba capturadas. Dato físico informativo: no sustituye a los kilos ni modifica costos o stock.',
+      },
       guavaKg: number,
       sugarKg: number,
       starchKg: number,
@@ -2492,6 +2496,12 @@ const schemas: Record<string, JsonObject> = {
         required: ['presentationKg', 'cunetes', 'cajas'],
         properties: {
           presentationKg: { type: 'number', exclusiveMinimum: 0 },
+          kgPerBasket: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            description:
+              'Peso de la cesta de guayaba. Solo genera la sugerencia «cestas × kg/cesta»; no fija kilos capturados, costos ni inventario.',
+          },
           cunetes: number,
           cajas: number,
           rendimiento: number,
@@ -2550,6 +2560,12 @@ const schemas: Record<string, JsonObject> = {
         required: ['presentationKg', 'cunetes', 'cajas'],
         properties: {
           presentationKg: { type: 'number', exclusiveMinimum: 0 },
+          kgPerBasket: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            description:
+              'Peso de la cesta de guayaba. Solo genera la sugerencia «cestas × kg/cesta»; no fija kilos capturados, costos ni inventario.',
+          },
           cunetes: number,
           cajas: number,
           rendimiento: {

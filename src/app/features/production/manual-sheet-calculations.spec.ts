@@ -7,10 +7,14 @@ import {
   calculateObtainedUnitsFromIngredients,
   calculatePackagingEstimate,
   calculatePresentationsEstimate,
+  calculateRemainingKgUnits,
+  calculateSheetAggregates,
   calculateSheetMerma,
   calculateSheetMatrixTotals,
   calculateTotalKgFromIngredients,
   describeTotalKgCalculation,
+  hasCapturedPresentationUnits,
+  kgRemainingForPresentation,
   normalizePresentationUnits,
   reconcileSheet,
   requiresManualPresentationUnits,
@@ -490,6 +494,165 @@ describe('manual sheet calculations', () => {
     });
   });
 
+  describe('calculateSheetAggregates', () => {
+    const presentations = [
+      {id: 'cunete', presentationKg: 20},
+      {id: 'p300', presentationKg: 0.3},
+    ];
+
+    it('cuadra kilos y unidades de seis marmitas con dos presentaciones', () => {
+      const aggregates = calculateSheetAggregates(
+        [
+          {
+            number: 1,
+            guavaKg: 110,
+            totalKg: 100,
+            obtainedUnits: 14,
+            presentationUnits: [
+              {presentationId: 'cunete', units: 4},
+              {presentationId: 'p300', units: 10},
+            ],
+          },
+          {
+            number: 2,
+            guavaKg: 45,
+            totalKg: 50,
+            obtainedUnits: 7,
+            presentationUnits: [
+              {presentationId: 'cunete', units: 2},
+              {presentationId: 'p300', units: 5},
+            ],
+          },
+          {
+            number: 3,
+            guavaKg: 200,
+            totalKg: 200,
+            obtainedUnits: 10,
+            presentationUnits: [
+              {presentationId: 'cunete', units: 10},
+              {presentationId: 'p300', units: 0},
+            ],
+          },
+          {
+            number: 4,
+            guavaKg: 0,
+            totalKg: 0,
+            obtainedUnits: 0,
+            presentationUnits: [
+              {presentationId: 'cunete', units: 0},
+              {presentationId: 'p300', units: 0},
+            ],
+          },
+          {
+            number: 5,
+            guavaKg: 30,
+            totalKg: 25.5,
+            obtainedUnits: 6,
+            presentationUnits: [
+              {presentationId: 'cunete', units: 1},
+              {presentationId: 'p300', units: 5},
+            ],
+          },
+          {
+            number: 6,
+            guavaKg: 80,
+            totalKg: 75,
+            obtainedUnits: 13,
+            presentationUnits: [
+              {presentationId: 'cunete', units: 3},
+              {presentationId: 'p300', units: 10},
+            ],
+          },
+        ],
+        presentations
+      );
+
+      expect(aggregates.totals.totalKg).toBe(450.5);
+      expect(aggregates.totals.obtainedUnits).toBe(50);
+      expect(aggregates.totals.mermaKg).toBe(19.5);
+      expect(aggregates.mermaRows).toEqual([10, 0, 0, 0, 4.5, 5]);
+      expect(aggregates.matrix.marmitas.map((row) => row.units)).toEqual([
+        14, 7, 10, 0, 6, 13,
+      ]);
+      expect(aggregates.matrix.presentations.map((line) => line.units)).toEqual([
+        20, 30,
+      ]);
+      expect(aggregates.presentationUnits).toEqual([
+        {id: 'cunete', units: 20},
+        {id: 'p300', units: 30},
+      ]);
+      expect(aggregates.matrix.totalUnits).toBe(50);
+      expect(aggregates.matrix.assignedKg).toBe(409);
+
+      expect(
+        reconcileSheet({
+          matrix: aggregates.matrix,
+          obtainedUnits: aggregates.totals.obtainedUnits,
+          estimatedKg: aggregates.totals.totalKg,
+          presentationPackagingCosts: [
+            {id: 'cunete', packagingCost: 20},
+            {id: 'p300', packagingCost: 2},
+          ],
+          packagingCost: 22,
+        }).ok
+      ).toBe(true);
+    });
+
+    it('suma las cestas capturadas junto al resto de totales', () => {
+      const aggregates = calculateSheetAggregates(
+        [
+          {number: 1, basketsBase: 10.5, guavaKg: 301, totalKg: 280},
+          {number: 2, basketsBase: 10.5, guavaKg: 302, totalKg: 285},
+        ],
+        [{id: 'cunete', presentationKg: 20}]
+      );
+
+      expect(aggregates.totals.basketsBase).toBe(21);
+      expect(aggregates.totals.guavaKg).toBe(603);
+      expect(aggregates.totals.totalKg).toBe(565);
+    });
+
+    it('normaliza capturas con más decimales antes de sumar', () => {
+      const aggregates = calculateSheetAggregates(
+        [
+          {
+            number: 1,
+            totalKg: 100.006,
+            obtainedUnits: 5.006,
+            presentationUnits: [{presentationId: 'g5', units: 5.006}],
+          },
+          {
+            number: 2,
+            totalKg: 20.004,
+            obtainedUnits: 4.007,
+            presentationUnits: [{presentationId: 'g5', units: 4.007}],
+          },
+        ],
+        [{id: 'g5', presentationKg: 5}]
+      );
+
+      expect(aggregates.totals.totalKg).toBe(120.01);
+      expect(aggregates.totals.obtainedUnits).toBe(9.02);
+      expect(aggregates.matrix.totalUnits).toBe(9.02);
+      expect(aggregates.presentationUnits).toEqual([{id: 'g5', units: 9.02}]);
+      expect(aggregates.matrix.marmitas[0].cells[0].units).toBe(5.01);
+    });
+
+    it('respeta la Cant. obtenida heredada con una sola presentación', () => {
+      const aggregates = calculateSheetAggregates(
+        [{number: 1, totalKg: 466.57, obtainedUnits: 20}],
+        [{id: 'cunete', presentationKg: 20}]
+      );
+
+      expect(aggregates.totals.obtainedUnits).toBe(20);
+      expect(aggregates.matrix.totalUnits).toBe(20);
+      expect(aggregates.presentationUnits).toEqual([{id: 'cunete', units: 20}]);
+      expect(aggregates.matrix.marmitas[0].cells).toEqual([
+        {presentationId: 'cunete', units: 20, assignedKg: 400},
+      ]);
+    });
+  });
+
   describe('reconcileSheet', () => {
     const presentations = [
       {id: 'cunete', presentationKg: 20},
@@ -558,6 +721,109 @@ describe('manual sheet calculations', () => {
     it('tolera diferencias de redondeo de un centavo', () => {
       expect(reconcile({obtainedUnits: 8.01}).ok).toBe(true);
       expect(reconcile({packagingCost: 20.01}).ok).toBe(true);
+    });
+  });
+
+  describe('captura manual de unidades frente a kilos totales (M1/M2)', () => {
+    const galon5 = {id: 'galon5', presentationKg: 5};
+    const m1Ingredients = {
+      guavaKg: 301.6,
+      sugarKg: 200,
+      starchKg: 25,
+      chemicalG: 250,
+      acidG: 300,
+    };
+    const m2Ingredients = {
+      guavaKg: 300.6,
+      sugarKg: 200,
+      starchKg: 20,
+      chemicalG: 251,
+      acidG: 300,
+    };
+
+    it('documenta la estimación actual de kilos y unidades desde insumos', () => {
+      const m1 = describeTotalKgCalculation(m1Ingredients, 88.6, 467.05, false);
+      const m2 = describeTotalKgCalculation(m2Ingredients, 88.6, 461.74, false);
+
+      // El agua/gasoil capturado (30) no entra en la masa del producto.
+      expect(m1.ingredientKg).toBe(527.15);
+      expect(m1.estimatedKg).toBe(467.05);
+      expect(calculateObtainedUnits(m1.capturedKg, 5)).toBe(93.41);
+      expect(m2.ingredientKg).toBe(521.15);
+      expect(m2.estimatedKg).toBe(461.74);
+      expect(calculateObtainedUnits(m2.capturedKg, 5)).toBe(92.35);
+    });
+
+    it('conserva 77.5 y 18.2 capturados aunque no cuadren con 385 y 360 kg', () => {
+      const totals = calculateSheetMatrixTotals(
+        [
+          {
+            number: 1,
+            totalKg: 385,
+            obtainedUnits: 77.5,
+            presentationUnits: [{presentationId: 'galon5', units: 77.5}],
+          },
+          {
+            number: 2,
+            totalKg: 360,
+            obtainedUnits: 18.2,
+            presentationUnits: [{presentationId: 'galon5', units: 18.2}],
+          },
+        ],
+        [galon5]
+      );
+
+      expect(totals.marmitas[0].units).toBe(77.5);
+      expect(totals.marmitas[0].assignedKg).toBe(387.5);
+      expect(totals.marmitas[0].excessKg).toBe(2.5);
+      expect(totals.marmitas[1].units).toBe(18.2);
+      expect(totals.marmitas[1].assignedKg).toBe(91);
+      expect(totals.marmitas[1].missingKg).toBe(269);
+      expect(totals.presentations[0].unitsByMarmita).toEqual([
+        {number: 1, units: 77.5},
+        {number: 2, units: 18.2},
+      ]);
+    });
+
+    it('mantiene la unidad capturada aunque los kilos se capturen después', () => {
+      expect(
+        resolveMarmitaUnits({
+          totalKg: 385,
+          presentations: [galon5],
+          presentationUnits: [{presentationId: 'galon5', units: 77.5}],
+          preferManualUnits: true,
+        })
+      ).toBe(77.5);
+      expect(
+        resolveMarmitaUnits({
+          totalKg: 360,
+          presentations: [galon5],
+          presentationUnits: [{presentationId: 'galon5', units: 18.2}],
+          preferManualUnits: true,
+        })
+      ).toBe(18.2);
+    });
+  });
+
+  describe('sugerencias al heredar estructura', () => {
+    it('trata el cero en todas las celdas como ausencia de captura', () => {
+      const cells = [{presentationId: 'galon5', units: 0}];
+      expect(hasCapturedPresentationUnits(0, cells)).toBe(false);
+      expect(hasCapturedPresentationUnits(77.5, cells)).toBe(true);
+      expect(
+        hasCapturedPresentationUnits(0, [{presentationId: 'galon5', units: 18.2}])
+      ).toBe(true);
+    });
+
+    it('convierte los kilos restantes en la presentación activa', () => {
+      expect(kgRemainingForPresentation(360, 91)).toBe(269);
+      expect(calculateRemainingKgUnits(360, 91, 20)).toBe(13.45);
+      expect(calculateRemainingKgUnits(360, 91, 5)).toBe(53.8);
+    });
+
+    it('no escribe sugerencias cuando los kilos asignados ya exceden la captura', () => {
+      expect(kgRemainingForPresentation(385, 387.5)).toBe(0);
+      expect(calculateRemainingKgUnits(385, 387.5, 5)).toBe(0);
     });
   });
 });

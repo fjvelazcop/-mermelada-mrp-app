@@ -1729,6 +1729,7 @@ export class ErpApiService {
     marmitas: ProductionMarmitaSheetRow[];
     packaging: {
       presentationKg: number;
+      kgPerBasket?: number;
       cunetes: number;
       cajas: number;
       rendimiento?: number;
@@ -1794,6 +1795,7 @@ export class ErpApiService {
     marmitas: ProductionMarmitaSheetRow[];
     packaging: {
       presentationKg: number;
+      kgPerBasket?: number;
       cunetes: number;
       cajas: number;
       rendimiento?: number;

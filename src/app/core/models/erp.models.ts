@@ -423,6 +423,8 @@ export interface ProductionMarmitaSheetRow {
 
 export interface ProductionSheetPackaging {
   presentationKg: number; // peso por cuñete / caja (ej. 20 kg)
+  /** Peso de la cesta de guayaba; solo sugiere kilos, no fija costos ni stock. */
+  kgPerBasket?: number;
   cunetes: number;
   cajas: number;
   /** Rendimiento de insumos a producto terminado, en porcentaje (ej. 88.6). */
@@ -438,6 +440,8 @@ export interface ProductionSheetPackaging {
 }
 
 export interface ProductionSheetTotals {
+  /** Cestas capturadas: dato físico informativo, nunca fuente de valoración. */
+  basketsBase?: number;
   guavaKg: number;
   sugarKg: number;
   starchKg: number;
@@ -1411,6 +1415,8 @@ export interface RawMaterialCostItem {
   costPerGram: number; // Costo por gramo
   cantProduction: number; // Cantidad consumida en la producción
   costPerProduction: number; // Costo total consumido
+  /** Guayaba: cestas capturadas por el usuario para derivar kg/cesta. */
+  capturedBaskets?: number;
 }
 
 export interface PackagingCostItem {

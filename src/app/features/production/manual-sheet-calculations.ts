@@ -22,6 +22,11 @@ function nonNegative(value: unknown): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/** Every captured value is normalised to the sheet's two-decimal precision. */
+function sheetNumber(value: unknown): number {
+  return roundSheetValue(nonNegative(value));
+}
+
 /** Ingredient mass that becomes product, in kilos. Water/gasoil is excluded. */
 export interface IngredientMassInput {
   guavaKg: number;
@@ -254,7 +259,43 @@ export function sumPresentationUnits(
   units: PresentationUnitAssignment[]
 ): number {
   return roundSheetValue(
-    (units || []).reduce((sum, item) => sum + nonNegative(item.units), 0)
+    (units || []).reduce((sum, item) => sum + sheetNumber(item.units), 0)
+  );
+}
+
+/**
+ * A cero en todas las celdas significa «sin captura», no una captura deliberada
+ * de cero unidades. Así una estructura heredada puede sugerir unidades desde
+ * sus kilos sin sobrescribir una captura real del operario.
+ */
+export function hasCapturedPresentationUnits(
+  obtainedUnits: number,
+  cells: PresentationUnitAssignment[] | undefined
+): boolean {
+  return (
+    sheetNumber(obtainedUnits) > 0 ||
+    (cells || []).some((cell) => sheetNumber(cell.units) > 0)
+  );
+}
+
+/** Kilos de una marmita todavía no asignados a ninguna presentación. */
+export function kgRemainingForPresentation(totalKg: number, assignedKg: number): number {
+  const remaining = roundSheetValue(sheetNumber(totalKg) - sheetNumber(assignedKg));
+  return remaining > 0 ? remaining : 0;
+}
+
+/**
+ * Unidades que caben en los kilos restantes de una marmita para una presentación.
+ * Devuelve cero cuando ya no queda masa por asignar.
+ */
+export function calculateRemainingKgUnits(
+  totalKg: number,
+  assignedKg: number,
+  presentationKg: number
+): number {
+  return calculateObtainedUnits(
+    kgRemainingForPresentation(totalKg, assignedKg),
+    presentationKg
   );
 }
 
@@ -269,7 +310,7 @@ export function normalizePresentationUnits(
   const byId = new Map<string, number>();
   for (const item of units || []) {
     if (!item?.presentationId) continue;
-    byId.set(item.presentationId, nonNegative(item.units));
+    byId.set(item.presentationId, sheetNumber(item.units));
   }
   return presentations.map((line) => ({
     presentationId: line.id,
@@ -331,7 +372,7 @@ export function resolveMarmitaUnits(input: MarmitaUnitResolutionInput): number {
     const manual = (presentationUnits || []).find(
       (item) => item.presentationId === line.id
     );
-    if (manual) return roundSheetValue(nonNegative(manual.units));
+    if (manual) return sheetNumber(manual.units);
   }
   return calculateObtainedUnits(input.totalKg, line.presentationKg);
 }
@@ -357,11 +398,11 @@ export function calculatePresentationsEstimate(
   presentations: { id: string; presentationKg: number; units: number }[]
 ): PresentationKilosEstimate[] {
   return presentations.map((line) => {
-    const presentationKg = nonNegative(line.presentationKg);
-    const units = nonNegative(line.units);
+    const presentationKg = sheetNumber(line.presentationKg);
+    const units = sheetNumber(line.units);
     const estimatedUnits =
       presentationKg > 0
-        ? roundSheetValue(nonNegative(totalKg) / presentationKg)
+        ? roundSheetValue(sheetNumber(totalKg) / presentationKg)
         : 0;
     const difference = roundSheetValue(units - estimatedUnits);
     return {
@@ -433,7 +474,7 @@ export function calculateSheetMatrixTotals(
 ): SheetMatrixTotals {
   const columns = presentations.map((line) => ({
     id: line.id,
-    presentationKg: nonNegative(line.presentationKg),
+    presentationKg: sheetNumber(line.presentationKg),
   }));
   const presentationTotals: SheetPresentationTotals[] = columns.map((line) => ({
     id: line.id,
@@ -449,10 +490,10 @@ export function calculateSheetMatrixTotals(
     const stored = new Map<string, number>();
     for (const item of row.presentationUnits || []) {
       if (!item?.presentationId) continue;
-      stored.set(item.presentationId, nonNegative(item.units));
+      stored.set(item.presentationId, sheetNumber(item.units));
     }
     if (columns.length === 1 && !stored.has(columns[0].id)) {
-      const fallback = nonNegative(row.obtainedUnits);
+      const fallback = sheetNumber(row.obtainedUnits);
       if (fallback > 0) stored.set(columns[0].id, fallback);
     }
 
@@ -480,7 +521,7 @@ export function calculateSheetMatrixTotals(
       };
     });
 
-    const estimatedKg = nonNegative(row.totalKg);
+    const estimatedKg = sheetNumber(row.totalKg);
     const differenceKg = roundSheetValue(rowKg - estimatedKg);
     totalUnits = roundSheetValue(totalUnits + units);
     assignedKg = roundSheetValue(assignedKg + rowKg);
@@ -502,6 +543,165 @@ export function calculateSheetMatrixTotals(
     presentations: presentationTotals,
     totalUnits,
     assignedKg,
+  };
+}
+
+/** Grand totals shown in the main marmita table of the manual sheet. */
+export interface SheetTotals {
+  /** Cestas de guayaba capturadas; dato físico informativo, no fuente de costo. */
+  basketsBase: number;
+  guavaKg: number;
+  sugarKg: number;
+  starchKg: number;
+  chemicalG: number;
+  acidG: number;
+  waterGasOil: number;
+  obtainedUnits: number;
+  totalKg: number;
+  mermaKg: number;
+}
+
+/** Full marmita row needed by the shared aggregation. */
+export interface SheetAggregateMarmitaInput extends SheetMatrixMarmitaInput {
+  basketsBase?: unknown;
+  guavaKg?: unknown;
+  sugarKg?: unknown;
+  starchKg?: unknown;
+  chemicalG?: unknown;
+  acidG?: unknown;
+  waterGasOil?: unknown;
+}
+
+/** Single source for every total displayed in the Paso 2 modal. */
+export interface SheetAggregates {
+  totals: SheetTotals;
+  mermaRows: number[];
+  matrix: SheetMatrixTotals;
+  presentationUnits: {id: string; units: number}[];
+}
+
+/**
+ * Aggregates both tables of the "Cargar producción desde estructura" modal
+ * from the same normalised rows.
+ *
+ * - Several presentations: the captured cells are the source of truth for
+ *   units; unknown presentation ids are ignored.
+ * - One presentation: the captured "Cant. obtenida" wins over a stale cell,
+ *   matching the operator-first rule used by the form.
+ * - Every input is rounded to two decimals before summing, so the row totals,
+ *   column totals and grand total cannot diverge by a centavo.
+ */
+export function calculateSheetAggregates(
+  marmitas: SheetAggregateMarmitaInput[],
+  presentations: PresentationWeight[]
+): SheetAggregates {
+  const multi = requiresManualPresentationUnits(presentations);
+  const normalized = marmitas.map((row) => {
+    const ingredient = {
+      basketsBase: sheetNumber(row.basketsBase),
+      guavaKg: sheetNumber(row.guavaKg),
+      sugarKg: sheetNumber(row.sugarKg),
+      starchKg: sheetNumber(row.starchKg),
+      chemicalG: sheetNumber(row.chemicalG),
+      acidG: sheetNumber(row.acidG),
+    };
+    const totalKg = sheetNumber(row.totalKg);
+    const stored = new Map<string, number>();
+    for (const item of row.presentationUnits || []) {
+      if (!item?.presentationId) continue;
+      stored.set(item.presentationId, sheetNumber(item.units));
+    }
+
+    let cells: {presentationId: string; units: number}[];
+    let obtainedUnits: number;
+    if (multi) {
+      cells = presentations.map((line) => ({
+        presentationId: line.id,
+        units: stored.get(line.id) ?? 0,
+      }));
+      obtainedUnits = roundSheetValue(
+        cells.reduce((sum, cell) => sum + cell.units, 0)
+      );
+    } else if (presentations.length === 1) {
+      const line = presentations[0];
+      const units =
+        row.obtainedUnits === undefined
+          ? stored.get(line.id) ?? 0
+          : sheetNumber(row.obtainedUnits);
+      cells = [{presentationId: line.id, units}];
+      obtainedUnits = units;
+    } else {
+      cells = [];
+      obtainedUnits = sheetNumber(row.obtainedUnits);
+    }
+
+    return {
+      number: Number(row.number),
+      ...ingredient,
+      waterGasOil: sheetNumber(row.waterGasOil),
+      totalKg,
+      obtainedUnits,
+      presentationUnits: cells,
+      mermaKg: calculateMermaKg(calculateIngredientMassKg(ingredient), totalKg),
+    };
+  });
+
+  const totals = normalized.reduce(
+    (acc, row) => ({
+      basketsBase: roundSheetValue(acc.basketsBase + row.basketsBase),
+      guavaKg: roundSheetValue(acc.guavaKg + row.guavaKg),
+      sugarKg: roundSheetValue(acc.sugarKg + row.sugarKg),
+      starchKg: roundSheetValue(acc.starchKg + row.starchKg),
+      chemicalG: roundSheetValue(acc.chemicalG + row.chemicalG),
+      acidG: roundSheetValue(acc.acidG + row.acidG),
+      waterGasOil: roundSheetValue(acc.waterGasOil + row.waterGasOil),
+      obtainedUnits: roundSheetValue(acc.obtainedUnits + row.obtainedUnits),
+      totalKg: roundSheetValue(acc.totalKg + row.totalKg),
+      mermaKg: roundSheetValue(acc.mermaKg + row.mermaKg),
+    }),
+    {
+      basketsBase: 0,
+      guavaKg: 0,
+      sugarKg: 0,
+      starchKg: 0,
+      chemicalG: 0,
+      acidG: 0,
+      waterGasOil: 0,
+      obtainedUnits: 0,
+      totalKg: 0,
+      mermaKg: 0,
+    }
+  );
+
+  const matrix = calculateSheetMatrixTotals(
+    normalized.map((row) => ({
+      number: row.number,
+      totalKg: row.totalKg,
+      obtainedUnits: row.obtainedUnits,
+      presentationUnits: row.presentationUnits,
+    })),
+    presentations
+  );
+
+  const presentationUnits = presentations.map((line) => ({
+    id: line.id,
+    units: roundSheetValue(
+      normalized.reduce(
+        (sum, row) =>
+          sum +
+          (row.presentationUnits.find(
+            (item) => item.presentationId === line.id
+          )?.units ?? 0),
+        0
+      )
+    ),
+  }));
+
+  return {
+    totals,
+    mermaRows: normalized.map((row) => row.mermaKg),
+    matrix,
+    presentationUnits,
   };
 }
 

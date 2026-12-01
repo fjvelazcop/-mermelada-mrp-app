@@ -867,13 +867,60 @@
             </p>
           </div>
 
+          <div formGroupName="packaging" class="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div class="flex flex-wrap items-end gap-3">
+                <div>
+                  <label class="block text-[10px] uppercase tracking-wide text-amber-800 font-semibold mb-1">
+                    Peso por cesta de guayaba (kg)
+                  </label>
+                  <input type="number" min="0.01" step="0.01" formControlName="kgPerBasket"
+                    title="Solo genera la sugerencia cestas × kg/cesta; no cambia costos ni inventario."
+                    class="w-24 rounded-md border border-amber-300 bg-white px-2 py-1 text-right font-mono text-xs focus:outline-none focus:ring-1 focus:ring-amber-500" />
+                </div>
+                <div class="text-[11px] text-stone-700 leading-tight">
+                  <span class="block font-semibold text-amber-900">
+                    {{ sheetTotals().basketsBase | number:'1.2-2' }} cestas × {{ basketKgPerBasket() | number:'1.2-2' }} kg/cesta
+                    = {{ basketReconciliation().expectedKg | number:'1.2-2' }} kg
+                  </span>
+                  <span class="block">Guayaba capturada: {{ basketReconciliation().actualKg | number:'1.2-2' }} kg ·
+                    Diferencia: {{ basketReconciliation().differenceKg | number:'1.2-2' }} kg
+                    (tolerancia {{ basketReconciliation().toleranceKg | number:'1.2-2' }} kg)</span>
+                  <span class="block text-[10px] text-stone-500">
+                    Equivalente informativo: {{ basketsFromCapturedKg() | number:'1.2-2' }} cestas según los kg capturados.
+                  </span>
+                </div>
+              </div>
+              <div class="flex flex-col items-end gap-1">
+                <span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                  [class.bg-emerald-100]="basketReconciliation().ok"
+                  [class.text-emerald-800]="basketReconciliation().ok"
+                  [class.bg-rose-100]="!basketReconciliation().ok"
+                  [class.text-rose-800]="!basketReconciliation().ok">
+                  {{ basketReconciliation().evaluated ? (basketReconciliation().ok ? 'cuadra' : 'revisar') : 'sin verificar' }}
+                </span>
+                <button type="button" (click)="applyBasketKgToGuava()"
+                  [disabled]="sheetTotals().basketsBase <= 0"
+                  class="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Reemplazar los kilos de guayaba de cada marmita por cestas × kg/cesta. No altera unidades, merma ni tarifas.">
+                  usar en guayaba kg
+                </button>
+              </div>
+            </div>
+            <p class="mt-2 text-[10px] leading-snug text-amber-900/80">
+              Las cestas son un conteo físico informativo: no mandan sobre los kilos capturados, las unidades,
+              el consumo de inventario ni el costo del producto terminado. El botón aplica el peso sugerido solo
+              a la guayaba de cada marmita y deja constancia en la estructura.
+            </p>
+          </div>
+
           <div class="border border-stone-200 rounded-xl overflow-hidden">
             <div class="overflow-x-auto">
               <table class="min-w-[1220px] w-full text-xs">
                 <thead class="bg-stone-100 text-stone-600">
                   <tr>
                     <th class="px-2 py-2 text-left font-semibold">Marmita</th>
-                    <th class="px-2 py-2 text-right font-semibold">Cestas/base</th>
+                    <th class="px-2 py-2 text-right font-semibold" title="Conteo físico de cestas de guayaba; dato informativo, no fuente de costos">Cestas de guayaba</th>
                     <th class="px-2 py-2 text-right font-semibold">Guayaba kg</th>
                     <th class="px-2 py-2 text-right font-semibold">Azúcar kg</th>
                     <th class="px-2 py-2 text-right font-semibold">Almidón kg</th>
@@ -1009,7 +1056,8 @@
                 </tbody>
                 <tfoot class="bg-amber-50 text-stone-900 font-semibold border-t-2 border-amber-200">
                   <tr>
-                    <td class="px-2 py-2" colspan="2">Totales</td>
+                    <td class="px-2 py-2">Totales</td>
+                    <td class="px-2 py-2 text-right font-mono text-amber-800" title="Cestas capturadas; solo informativas">{{ sheetTotals().basketsBase | number:'1.2-2' }}</td>
                     <td class="px-2 py-2 text-right font-mono">{{ sheetTotals().guavaKg | number:'1.2-2' }}</td>
                     <td class="px-2 py-2 text-right font-mono">{{ sheetTotals().sugarKg | number:'1.2-2' }}</td>
                     <td class="px-2 py-2 text-right font-mono">{{ sheetTotals().starchKg | number:'1.2-2' }}</td>
@@ -1039,7 +1087,9 @@
               <strong>Kilos totales ÷ peso por envase</strong> es solo una sugerencia: botón <strong>usar</strong> lo
               aplica explícitamente. La <strong>Merma kg</strong> es insumos (sin agua/gasoil) menos kilos totales,
               mientras que <strong>por asignar/envasar</strong> es kilos totales menos los kilos representados por las
-              unidades capturadas: son conceptos distintos.
+              unidades capturadas: son conceptos distintos. Las <strong>cestas de guayaba</strong> se suman en el pie de
+              la tabla y se contrastan con la guayaba capturada; son informativas y solo el botón
+              <strong>usar en guayaba kg</strong> aplica el peso sugerido de forma explícita.
             </span>
           </p>
 
@@ -1047,20 +1097,85 @@
             <div class="border border-stone-200 rounded-xl p-4 bg-stone-50/60 lg:col-span-2">
               <div class="flex items-center justify-between gap-2 mb-3">
                 <h4 class="text-xs font-bold uppercase tracking-wide text-stone-600">Presentaciones y empaques</h4>
-                <button
-                  type="button"
-                  (click)="addSheetPresentation()"
-                  class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
-                >
-                  <mat-icon class="text-sm">add</mat-icon>
-                  Agregar presentación
-                </button>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    (click)="completeUnitsForActiveMarmita()"
+                    [disabled]="!hasMultiplePresentations() || remainingKgForActiveMarmita() <= 0"
+                    title="Convierte los kilos aún no asignados de la marmita activa en unidades de la presentación activa."
+                    class="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Completar M{{ activeSheetMarmita() }} con kg restantes
+                  </button>
+                  <button
+                    type="button"
+                    (click)="applyUnitsFromKilosToAll()"
+                    [disabled]="hasMultiplePresentations() || sheetTotals().totalKg <= 0"
+                    title="Calcula las unidades de las seis marmitas como Kilos totales ÷ peso por envase. Reemplaza capturas anteriores solo al pulsarlo."
+                    class="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Usar kg en todas
+                  </button>
+                  <button
+                    type="button"
+                    (click)="addSheetPresentation()"
+                    class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                  >
+                    <mat-icon class="text-sm">add</mat-icon>
+                    Agregar presentación
+                  </button>
+                </div>
               </div>
 
               <div formGroupName="packaging" class="space-y-3">
+                <div class="flex flex-wrap items-end gap-2 rounded-lg border border-stone-200 bg-white px-2 py-1.5">
+                  <div>
+                    <label class="block text-[10px] uppercase tracking-wide text-stone-500 font-semibold mb-0.5">
+                      Marmita activa para capturar unidades
+                    </label>
+                    <select
+                      [value]="activeSheetMarmita()"
+                      (change)="setActiveSheetMarmita(+$any($event.target).value)"
+                      class="rounded-md border border-stone-300 bg-white px-2 py-1 text-xs font-semibold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      title="El campo «Unidades» de cada presentación escribe solo en esta marmita. Cambie aquí o pulse M1…M6 en la matriz."
+                    >
+                      @for (m of [1, 2, 3, 4, 5, 6]; track m) {
+                        <option [value]="m">Marmita {{ m }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] uppercase tracking-wide text-stone-500 font-semibold mb-0.5">
+                      Presentación activa para completar kg
+                    </label>
+                    <select
+                      [value]="activeSheetPresentation()"
+                      (change)="setActiveSheetPresentation(+$any($event.target).value)"
+                      class="rounded-md border border-stone-300 bg-white px-2 py-1 text-xs font-semibold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      title="Los kg restantes se convierten en unidades de esta presentación."
+                    >
+                      @for (line of sheetPresentationRows(); track line.id; let pi = $index) {
+                        <option [value]="pi">{{ line.label }}</option>
+                      }
+                    </select>
+                  </div>
+                  <p class="text-[10px] leading-snug text-stone-500 pb-1">
+                    «Unidades» es la captura de <strong class="text-amber-800">una sola marmita</strong>, no un total general.
+                    El total por presentación se suma en la matriz de abajo.
+                    <span class="mt-0.5 block font-mono font-semibold text-stone-800">
+                      M{{ activeSheetMarmita() }}:
+                      {{ sheetMatrix().marmitas[activeSheetMarmita() - 1]?.units | number:'1.2-2' }} ud ·
+                      {{ sheetMatrix().marmitas[activeSheetMarmita() - 1]?.assignedKg | number:'1.2-2' }} /
+                      {{ sheetMatrix().marmitas[activeSheetMarmita() - 1]?.estimatedKg | number:'1.2-2' }} kg
+                    </span>
+                  </p>
+                </div>
+
                 <div formArrayName="presentations" class="space-y-2">
                   @for (line of sheetPresentations.controls; track line.controls.id.value; let pi = $index) {
-                    <div [formGroupName]="pi" class="grid grid-cols-12 gap-2 items-end rounded-lg border border-stone-200 bg-white p-2">
+                    <div [formGroupName]="pi" class="grid grid-cols-12 gap-2 items-end rounded-lg border bg-white p-2"
+                      [class.border-amber-400]="activeSheetPresentation() === pi"
+                      [class.border-stone-200]="activeSheetPresentation() !== pi">
                       <div class="col-span-5">
                         <label class="block text-[10px] uppercase tracking-wide text-stone-500 font-semibold mb-1">Presentación</label>
                         <select formControlName="presentation"
@@ -1092,8 +1207,31 @@
                           Total {{ presentationRowFor(line.controls.id.value)?.units | number:'1.0-2' }} ud ·
                           {{ ((presentationRowFor(line.controls.id.value)?.units || 0) * (line.controls.presentationKg.value || 0)) | number:'1.2-2' }} kg
                         </span>
+                        <span class="mt-0.5 flex flex-wrap gap-1" title="Unidades de esta presentación en cada marmita; punteadas son sugerencias desde kilos">
+                          @for (entry of sheetPresentationUnitsByMarmita(pi); track entry.number) {
+                            <span
+                              class="rounded px-1 font-mono text-[9px]"
+                              [class.border]="isUnitSuggested(entry.number, pi)"
+                              [class.border-dashed]="isUnitSuggested(entry.number, pi)"
+                              [title]="isUnitSuggested(entry.number, pi) ? 'Sugerido desde kilos: M' + entry.number : 'Capturado: M' + entry.number"
+                              [class.bg-amber-100]="entry.number === activeSheetMarmita()"
+                              [class.text-amber-800]="entry.number === activeSheetMarmita()"
+                              [class.bg-stone-100]="entry.number !== activeSheetMarmita()"
+                              [class.text-stone-500]="entry.number !== activeSheetMarmita()"
+                            >M{{ entry.number }} {{ entry.units | number:'1.0-2' }}</span>
+                          }
+                        </span>
                       </div>
-                      <div class="col-span-1 flex justify-end">
+                      <div class="col-span-1 flex flex-col items-end gap-1">
+                        <button
+                          type="button"
+                          (click)="setActiveSheetPresentation(pi)"
+                          class="rounded p-0.5 text-amber-600 hover:bg-amber-50"
+                          [class.text-amber-700]="activeSheetPresentation() === pi"
+                          title="Usar esta presentación para completar los kg restantes"
+                        >
+                          <mat-icon class="text-base">{{ activeSheetPresentation() === pi ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+                        </button>
                         <button
                           type="button"
                           (click)="removeSheetPresentation(pi)"
@@ -1117,9 +1255,10 @@
                   </div>
                   <div class="rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-[11px] leading-snug text-stone-600">
                     @if (hasMultiplePresentations()) {
-                      Hay varias presentaciones: capture manualmente las unidades de cada presentación en cada marmita.
+                      Elija la presentación activa y pulse <strong>Completar M{{ activeSheetMarmita() }}</strong>:
+                      los kilos aún no asignados se convierten en unidades de esa línea sin sobrescribir capturas.
                     } @else {
-                      Una sola presentación: las cantidades por marmita se calculan automáticamente desde los kilos totales.
+                      Una sola presentación: las unidades se sugieren desde los kilos totales; si captura unidades, su valor manda y el cuadre en kg se marca abajo.
                     }
                   </div>
                 </div>
@@ -1137,6 +1276,7 @@
                   <div class="text-right text-[11px] leading-tight">
                     <span class="block font-mono font-bold text-stone-900">{{ sheetMatrix().totalUnits | number:'1.0-2' }} ud</span>
                     <span class="block text-[10px] text-stone-500">{{ sheetMatrix().assignedKg | number:'1.2-2' }} kg asignados</span>
+                    <span class="block text-[10px] font-semibold text-amber-800" title="Suma de Kilos totales de las seis marmitas">{{ sheetTotals().totalKg | number:'1.2-2' }} kg totales</span>
                   </div>
                 </div>
                 <div class="overflow-x-auto">
@@ -1150,7 +1290,7 @@
                             <span class="block text-[9px] font-normal text-stone-500">{{ line.controls.presentationKg.value | number:'1.2-2' }} kg/envase</span>
                           </th>
                         }
-                        <th class="px-2 py-2 text-right font-semibold min-w-[128px]">Total marmita</th>
+                        <th class="px-2 py-2 text-right font-semibold min-w-[150px]">Total marmita</th>
                         <th class="px-2 py-2 text-center font-semibold min-w-[58px]">Activa</th>
                       </tr>
                     </thead>
@@ -1176,6 +1316,7 @@
                                   step="0.01"
                                   formControlName="units"
                                   (focus)="setActiveSheetMarmita(i + 1)"
+                                  (input)="setActiveSheetMarmita(i + 1)"
                                   class="w-20 rounded-md border px-1.5 py-1 text-right font-mono text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
                                   [class.border-amber-400]="activeSheetMarmita() === i + 1"
                                   [class.border-stone-300]="activeSheetMarmita() !== i + 1"
@@ -1192,6 +1333,8 @@
                             <span class="block font-mono font-semibold text-stone-900">{{ mt.units | number:'1.0-2' }} ud</span>
                             @if (isObtainedUnitsManual(i + 1)) {
                               <span class="block text-[9px] font-semibold uppercase tracking-wide text-amber-700">manual</span>
+                            } @else if (isRowUnitsSuggested(i + 1)) {
+                              <span class="block text-[9px] font-semibold uppercase tracking-wide text-stone-500">sugerido</span>
                             }
                             <span class="block text-[9px]" [class.text-stone-400]="mt.assignedKg === 0 && mt.estimatedKg === 0">
                               {{ mt.assignedKg | number:'1.2-2' }} / {{ mt.estimatedKg | number:'1.2-2' }} kg
@@ -1236,7 +1379,8 @@
                         }
                         <td class="px-2 py-2 text-right">
                           <span class="block font-mono">{{ sheetMatrix().totalUnits | number:'1.0-2' }} ud</span>
-                          <span class="block text-[9px] font-normal text-stone-500">{{ sheetMatrix().assignedKg | number:'1.2-2' }} kg</span>
+                          <span class="block text-[9px] font-normal text-stone-500">{{ sheetMatrix().assignedKg | number:'1.2-2' }} kg asignados</span>
+                          <span class="block text-[9px] font-semibold text-amber-800" title="Suma de Kilos totales de las seis marmitas">{{ sheetTotals().totalKg | number:'1.2-2' }} kg totales</span>
                         </td>
                         <td class="px-2 py-2 text-center text-stone-400">—</td>
                       </tr>
@@ -1687,7 +1831,7 @@
                   <thead class="bg-stone-100 text-stone-600">
                     <tr>
                       <th class="px-2 py-2 text-left font-semibold">Marmita</th>
-                      <th class="px-2 py-2 text-right font-semibold">Cestas/base</th>
+                      <th class="px-2 py-2 text-right font-semibold" title="Conteo físico de cestas de guayaba; dato informativo, no fuente de costos">Cestas de guayaba</th>
                       <th class="px-2 py-2 text-right font-semibold">Guayaba kg</th>
                       <th class="px-2 py-2 text-right font-semibold">Azúcar kg</th>
                       <th class="px-2 py-2 text-right font-semibold">Almidón kg</th>
