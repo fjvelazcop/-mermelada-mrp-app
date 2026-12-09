@@ -131,36 +131,52 @@ anularla o eliminarla. El flujo tiene tres pasos consecutivos:
    fecha de producción + correlativo de seis dígitos; puede escribir solo `98`
    y el sistema lo convierte en `DM26000098` (para 2026). Al guardar, el sistema
    pasa automáticamente al Paso 2 con ese lote preseleccionado. Capture aquí la
-   planilla completa: seis marmitas, insumos, presentaciones, pesos, kilos,
-   unidades y notas. Este paso **no descuenta inventario, crea movimientos ni
-   genera asientos**; solo deja definida la estructura del lote.
+   planilla completa: marmitas (entre 1 y 50), insumos, presentaciones, pesos, kilos,
+   unidades y notas. Al crear una estructura nueva, la cantidad de marmitas y el
+   **peso por cesta** se toman de la última estructura guardada; si aún no existe
+   ninguna, se usan los valores por defecto. Este paso **no descuenta inventario,
+   crea movimientos ni genera asientos**; solo deja definida la estructura del lote.
 2. **Paso 2 · Cargar planilla desde estructura.** El desplegable *Estructura del
    lote a cargar* muestra todas las estructuras: las activas se pueden elegir y
    las vinculadas aparecen deshabilitadas con el número de orden. Al seleccionar
    una activa, la planilla se precarga con todos sus datos —incluidos lote,
    producto y `EXP`—; no vuelva a capturar marmitas, presentaciones ni insumos.
-   Para corregir la estructura, edítela en el Paso 1 y vuelva a cargarla.
-3. En el Paso 1 se completan las seis marmitas fijas con **cestas de guayaba**,
+   La barra **Cantidad de marmitas** queda visible en el encabezado del Paso 2
+   para ajustar el número de filas sin desplazarse. Para corregir la estructura,
+   edítela en el Paso 1 y vuelva a cargarla.
+3. En el Paso 1 se completan las marmitas con **cestas de guayaba**,
    guayaba, azúcar, almidón, químico (g), ácido (g), agua/gasoil, hora finalizada
-   y marca de reproceso. Justo encima de la tabla puede **discriminar el insumo concreto**
+   y marca de reproceso. La barra **Cantidad de marmitas** permite ajustar el
+   número entre 1 y 50: al aumentar se agregan filas vacías al final y al reducir
+   se eliminan las últimas, conservando los datos de las filas restantes.
+   Justo encima de la tabla puede **discriminar el insumo concreto**
    para almidón, químico y ácido. Por defecto se usan los insumos históricos
    (`rm-20`, `rm-3`, `rm-4`); si elige otro del maestro, el costo y el descuento
    de stock se convierten automáticamente entre `g` y `kg`.
    **Kilos totales** se estima como *insumos (guayaba + azúcar + almidón +
    químico + ácido) × rendimiento*; el agua/gasoil es consumo de proceso y no
-   suma masa. **Cant. obtenida** se calcula como *kilos totales ÷ peso por
-   envase*. Ambos valores pueden corregirse manualmente y se recalculan cuando
-   cambia una base relevante. La captura manual manda: si escribe 77,5 unidades
-   y 385 kg con un envase de 5 kg, el sistema conserva ambos valores y marca
-   la diferencia de 2,5 kg en la matriz; no reescribe lo que el operario capturó.
+   suma masa. Si la marmita no tiene insumos capturados, los kilos se derivan de
+   las **unidades envasadas × kg por envase** y el campo se marca **desde
+   envases**, para que nunca quede en cero ni desconectado de la matriz.
+   **Cant. obtenida** se calcula como *kilos totales ÷ peso por
+   envase* cuando no hay una captura de unidades. Ambos valores pueden corregirse
+   manualmente y se recalculan cuando cambia una base relevante. La captura manual
+   manda: si escribe 77,5 unidades y 385 kg con un envase de 5 kg, el sistema
+   conserva ambos valores y marca la diferencia de 2,5 kg en la matriz; no
+   reescribe lo que el operario capturó.
    Las **cestas de guayaba** se suman en el pie de la tabla y se contrastan con
    los kilos de guayaba capturados mediante el peso editable **kg/cesta**. Ese
    contraste es informativo: tolerancia visible, equivalente inverso y botón
    **usar en guayaba kg**. El botón reemplaza la guayaba de cada marmita por
    *cestas × kg/cesta* y actualiza la estructura; no cambia unidades, merma,
    consumo de inventario ni la tarifa del producto terminado.
-4. Registre cada presentación (peso por envase) y el rendimiento (%). La
-   **matriz de unidades por marmita y presentación** permite capturar las
+4. Registre cada presentación (peso por envase) y el rendimiento (%). El sistema
+   descuenta y costea automáticamente el **empaque completo** de cada
+   presentación: envase + tapa separada (cuando aplica) + etiqueta. Por ejemplo,
+   la pequeña de 250 g usa frasco, tapa de 58 mm y etiqueta; la de 1000 g usa
+   frasco, tapa de 82 mm y etiqueta; el galón, balde, pote y caja incluyen su
+   cierre y su etiqueta. La presentación `otra` no descuenta empaque automático.
+   La **matriz de unidades por marmita y presentación** permite capturar las
    unidades de cada presentación en cada marmita; una marmita puede tener varias
    presentaciones y una presentación puede producirse en varias marmitas. El
    icono de check al final de cada fila marca la **marmita activa** y resalta su
@@ -179,16 +195,18 @@ anularla o eliminarla. El flujo tiene tres pasos consecutivos:
    `(kilos totales − kilos asignados) ÷ kg de la presentación activa`. Las celdas
    sugeridas se marcan con **sugerido** y las capturadas con **manual**.
 5. El sistema calcula en tiempo real los totales por marmita, por presentación y
-   el total general (unidades y kilos), el costo de insumos y empaques, el valor
-   de producción con las tarifas vigentes y avisa si los kilos asignados a una
+   el total general (unidades y kilos), el costo de insumos y el costo del
+   empaque completo (envase + tapa + etiqueta), el valor de producción con las
+   tarifas guardadas en la estructura y avisa si los kilos asignados a una
    marmita no cuadran con sus kilos estimados.
 6. **Paso 3 · Guardar y procesar.** Guarde la planilla. Si la registra el
    Administrador o el Master, la orden se procesa en la misma operación y
-   descuenta guayaba, azúcar, almidón, químicos, ácidos, agua/gasoil, cuñetes y
-   cajas; las unidades producidas quedan en inventario comprometido. Si la
-   registra el Supervisor de Planta, queda en borrador para revisión.
+   descuenta guayaba, azúcar, almidón, químicos, ácidos, agua/gasoil y el empaque
+   completo de cada presentación (envase + tapa + etiqueta); las unidades
+   producidas quedan en inventario comprometido. Si la registra el Supervisor de
+   Planta, queda en borrador para revisión.
 7. Use el icono de ojo junto al número de orden o **Ver detalle** para consultar
-   por lote las seis marmitas, los totales, los costos, la regla de valoración
+   por lote las marmitas capturadas, los totales, los costos, la regla de valoración
    aplicada, el producto, el `EXP` y la estructura de origen. En las órdenes automáticas, el mismo icono
    abre el detalle de ejecución con fórmulas, materiales consumidos y costos del
    lote.
@@ -198,10 +216,14 @@ lo que evita descuentos duplicados. Una estructura ya cargada queda marcada como
 *vinculada*; al anular o eliminar la orden vuelve a estar *activa*. Si falta
 stock o falla el guardado, no se crea la orden ni se altera el inventario.
 
-La valoración usa el costo unitario vigente del producto terminado de Guayaba
-20 kg (cuñete y caja) al momento de guardar; los insumos y empaques se costean a
-su costo promedio vigente. No son tarifas fijas: cámbielas en inventario o
-costos cuando cambien sus precios.
+La valoración usa los **costos guardados en la estructura del lote**: la tarifa
+del producto terminado y el costo del empaque completo (envase + tapa + etiqueta)
+se fijan al guardar la estructura y se heredan en el Paso 2, de modo que el panel
+y la orden muestran la misma valoración. Si cambian los precios del maestro, la
+estructura conserva sus costos hasta que se edite y se vuelva a guardar. Las
+estructuras creadas antes de este criterio se recalculan una sola vez al iniciar
+la aplicación para incorporar etiquetas y tapas; las órdenes históricas no se
+recalculan. Los insumos se costean a su costo promedio vigente.
 
 Las órdenes manuales cargadas por fórmulas BOM siguen disponibles con el botón
 **Por fórmulas BOM**.

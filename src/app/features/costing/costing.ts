@@ -102,7 +102,7 @@ export class CostingComponent implements OnInit {
   // 1. Envases y etiquetas 20k (Potes 20kg + Etiquetas)
   public packaging20k = signal<PackagingCostItem[]>([
     { id: 'pkg-1', presentation: 'Potes 20kg', unitCost: 5.28 },
-    { id: 'pkg-2', presentation: 'Etiquetas', quantity: 500, totalAmount: 247.50, unitCost: 0.62 },
+    { id: 'pkg-2', presentation: 'Etiquetas', quantity: 500, totalAmount: 140.00, unitCost: 0.28 },
   ]);
 
   // 2. Caja 20kg (Caja, Tirro, Bolsa, Tirraje)
@@ -113,9 +113,10 @@ export class CostingComponent implements OnInit {
     { id: 'box-4', presentation: 'TIRRAJE', unitCost: 0.07 },
   ]);
 
-  // Galón 5kg
+  // Galón 5kg: envase + etiqueta, igual que el cuñete de 20 kg.
   public packagingGalon = signal<PackagingCostItem[]>([
-    { id: 'gal-1', presentation: 'Envase Galón 5kg + Etiqueta', unitCost: 2.61 },
+    { id: 'gal-1', presentation: 'Envase Galón 5kg', unitCost: 1.45 },
+    { id: 'gal-2', presentation: 'Etiqueta Galón 5kg', unitCost: 0.18 },
   ]);
 
   // Balde 15kg
@@ -563,7 +564,7 @@ export class CostingComponent implements OnInit {
     return computeDisplayUnitCost(item);
   }
 
-  public updatePackagingUnitCost(group: '20k' | 'caja' | 'galon', id: string, rawVal: string | number) {
+  public updatePackagingUnitCost(group: '20k' | 'caja' | 'galon' | 'balde', id: string, rawVal: string | number) {
     const val = Number(rawVal) || 0;
     if (group === '20k') {
       this.packaging20k.update(items =>
@@ -571,6 +572,10 @@ export class CostingComponent implements OnInit {
       );
     } else if (group === 'caja') {
       this.packagingCaja20k.update(items =>
+        items.map(i => (i.id === id ? {...i, unitCost: val} : i))
+      );
+    } else if (group === 'balde') {
+      this.packagingBalde15k.update(items =>
         items.map(i => (i.id === id ? {...i, unitCost: val} : i))
       );
     } else {
@@ -615,7 +620,7 @@ export class CostingComponent implements OnInit {
 
     this.packaging20k.set([
       { id: 'pkg-1', presentation: 'Potes 20kg', unitCost: 5.28 },
-      { id: 'pkg-2', presentation: 'Etiquetas', quantity: 500, totalAmount: 247.50, unitCost: 0.62 },
+      { id: 'pkg-2', presentation: 'Etiquetas', quantity: 500, totalAmount: 140.00, unitCost: 0.28 },
     ]);
 
     this.packagingCaja20k.set([
@@ -626,7 +631,8 @@ export class CostingComponent implements OnInit {
     ]);
 
     this.packagingGalon.set([
-      { id: 'gal-1', presentation: 'Envase Galón 5kg + Etiqueta', unitCost: 2.61 },
+      { id: 'gal-1', presentation: 'Envase Galón 5kg', unitCost: 1.45 },
+      { id: 'gal-2', presentation: 'Etiqueta Galón 5kg', unitCost: 0.18 },
     ]);
 
     this.rawMaterials.set([

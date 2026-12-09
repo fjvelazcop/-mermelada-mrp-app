@@ -1764,7 +1764,8 @@ export class ErpApiService {
 
   public async updateLotStructure(
     structureId: string,
-    data: Parameters<ErpApiService['createLotStructure']>[0]
+    data: Parameters<ErpApiService['createLotStructure']>[0],
+    options: {silent?: boolean} = {}
   ) {
     try {
       const res = await firstValueFrom<ProductionLotStructure>(
@@ -1773,7 +1774,9 @@ export class ErpApiService {
           data
         )
       );
-      this.showToast(`Estructura del lote ${res.lotNumber} actualizada.`);
+      if (!options.silent) {
+        this.showToast(`Estructura del lote ${res.lotNumber} actualizada.`);
+      }
       await this.refreshAllData();
       return res;
     } catch (err: unknown) {

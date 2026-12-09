@@ -14,6 +14,8 @@ import {
   UnitOfMeasure,
   presentationTypeForCode,
   DEFAULT_PRESENTATION_TYPES,
+  MIN_MANUAL_SHEET_MARMITAS,
+  MAX_MANUAL_SHEET_MARMITAS,
 } from '../../core/models/erp.models';
 import {
   resolveManualSheetIngredientMaterial,
@@ -21,6 +23,9 @@ import {
   type ManualSheetIngredientKey,
   type ManualSheetIngredientMaterialIds,
 } from '../../core/utils/manual-sheet-ingredients';
+import {
+  calculatePackagingUnitCostPure,
+} from '../../core/utils/manual-sheet-packaging';
 import {
   isCanonicalLotNumber,
   normalizeLotNumber,
@@ -31,6 +36,7 @@ import {
   DEFAULT_BASKET_KG_TOLERANCE,
   basketsFromKg,
   kgFromBaskets,
+  kgPerBasketFromTotals,
   reconcileBasketKg,
 } from '../../core/utils/basket-quantity.utils';
 import {exportToCsv, exportToExcel, exportToPdf} from '../../core/utils/export.utils';
@@ -56,7 +62,10 @@ import {
 import {AuditLog} from '../../shared/components/audit-log/audit-log';
 
 /** Peso histórico de la cesta de guayaba; el operario puede ajustarlo. */
-const DEFAULT_BASKET_KG = 28.29;
+// Fallback only: la planilla nueva hereda el peso por cesta de la última
+// estructura guardada (en BD es 28,62). Este valor cubre una instalación sin
+// estructuras previas.
+const DEFAULT_BASKET_KG = 28.62;
 
 @Component({
   selector: 'app-production',
@@ -97,8 +106,27 @@ export class ProductionComponent {
     const id = this.selectedLotStructureId();
     return this.api.lotStructures().find((entry) => entry.id === id) || null;
   });
-  /** Marmita highlighted in the sheet matrix (1..6). */
+  /**
+   * Estructura de referencia para una planilla nueva: la última guardada.
+   * De ella se heredan la cantidad de marmitas y el peso por cesta cuando el
+   * operario aún no eligió una estructura concreta.
+   */
+  public referenceLotStructure = computed<ProductionLotStructure | null>(() => {
+    const structures = this.api.lotStructures();
+    if (!structures.length) return null;
+    const timestamp = (structure: ProductionLotStructure): number => {
+      const parsed = Date.parse(
+        structure.updatedAt || structure.createdAt || structure.productionDate || ''
+      );
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    return [...structures].sort((a, b) => timestamp(b) - timestamp(a))[0] ?? null;
+  });
+  /** Marmita highlighted in the sheet matrix (1..N). */
   public activeSheetMarmita = signal<number>(1);
+  /** Límites de la cantidad de marmitas de la planilla manual. */
+  public readonly minSheetMarmitas = MIN_MANUAL_SHEET_MARMITAS;
+  public readonly maxSheetMarmitas = MAX_MANUAL_SHEET_MARMITAS;
   /** Presentación que recibe los kilos restantes al completar una marmita. */
   public activeSheetPresentation = signal<number>(0);
   public editingManualOrderId = signal<string | null>(null);
@@ -194,6 +222,8 @@ export class ProductionComponent {
           label: FormControl<string>;
           presentation: FormControl<string>;
           presentationKg: FormControl<number>;
+          unitRate: FormControl<number>;
+          packagingUnitCost: FormControl<number>;
         }>
       >([]),
       // Legacy fields kept in sync for older consumers and server schemas.
@@ -404,6 +434,8 @@ export class ProductionComponent {
     label: string;
     presentation: string;
     presentationKg: number;
+    unitRate?: number;
+    packagingUnitCost?: number;
   }) {
     const group = new FormGroup({
       id: new FormControl<string>(data.id, { nonNullable: true }),
@@ -416,6 +448,15 @@ export class ProductionComponent {
         nonNullable: true,
         validators: [Validators.required, Validators.min(0.01)],
       }),
+      // Costos heredados de la estructura (Paso 2). En 0 significa «recalcular
+      // desde el catálogo vigente»; al guardar la estructura se fijan.
+      unitRate: new FormControl<number>(this.positive(data.unitRate ?? 0), {
+        nonNullable: true,
+      }),
+      packagingUnitCost: new FormControl<number>(
+        this.positive(data.packagingUnitCost ?? 0),
+        { nonNullable: true }
+      ),
     });
     group.controls.presentation.valueChanges.subscribe((value) => {
       const option = this.presentationOptions().find((item) => item.code === value);
@@ -426,12 +467,14 @@ export class ProductionComponent {
       group.controls.label.setValue(option.label, { emitEvent: false });
       group.controls.presentationKg.setValue(option.kg, { emitEvent: false });
       this.syncLegacyPackaging();
+      this.syncAllTotalKgFromUnits();
       this.sheetRevision.update((revision) => revision + 1);
     });
     group.controls.presentationKg.valueChanges.subscribe(() => {
       // Igual que el tipo de envase: el peso es una etiqueta de valoración, no
       // un disparador para reescribir la captura del operario.
       this.syncLegacyPackaging();
+      this.syncAllTotalKgFromUnits();
       this.sheetRevision.update((revision) => revision + 1);
     });
     return group;
@@ -483,6 +526,66 @@ export class ProductionComponent {
     this.sheetRevision.update((value) => value + 1);
   }
 
+  /**
+   * Ajusta la cantidad de marmitas de la planilla. La fuente de verdad es el
+   * FormArray: este método agrega filas al final o elimina las últimas para no
+   * renumerar las filas que ya tienen datos capturados.
+   */
+  public setSheetMarmitaCount(value: unknown, input?: HTMLInputElement): void {
+    const parsed = Math.trunc(Number(value));
+    if (!Number.isFinite(parsed)) {
+      this.api.showToast(
+        `Indique una cantidad entre ${MIN_MANUAL_SHEET_MARMITAS} y ${MAX_MANUAL_SHEET_MARMITAS} marmitas.`,
+        'error'
+      );
+      if (input) input.value = String(this.sheetMarmitas.length);
+      return;
+    }
+
+    const target = Math.min(
+      Math.max(parsed, MIN_MANUAL_SHEET_MARMITAS),
+      MAX_MANUAL_SHEET_MARMITAS
+    );
+    if (target !== parsed) {
+      this.api.showToast(
+        `La cantidad de marmitas debe estar entre ${MIN_MANUAL_SHEET_MARMITAS} y ${MAX_MANUAL_SHEET_MARMITAS}.`,
+        'error'
+      );
+    }
+    if (input) input.value = String(target);
+    if (target === this.sheetMarmitas.length) return;
+
+    if (target < this.sheetMarmitas.length) {
+      for (
+        let number = target + 1;
+        number <= this.sheetMarmitas.length;
+        number += 1
+      ) {
+        this.manualUnitsOverrides.delete(number);
+        this.manualTotalKgOverrides.delete(number);
+        this.clearSuggestedUnits(number);
+      }
+      while (this.sheetMarmitas.length > target) {
+        this.sheetMarmitas.removeAt(this.sheetMarmitas.length - 1);
+      }
+      if (this.activeSheetMarmita() > target) {
+        this.activeSheetMarmita.set(target);
+      }
+    } else {
+      for (
+        let number = this.sheetMarmitas.length + 1;
+        number <= target;
+        number += 1
+      ) {
+        this.sheetMarmitas.push(this.buildMarmitaGroup(number));
+      }
+    }
+
+    this.syncPresentationUnits();
+    this.syncLegacyPackaging();
+    this.sheetRevision.update((value) => value + 1);
+  }
+
   /** Keeps every marmita's manual unit distribution aligned with the lines. */
   private syncPresentationUnits(): void {
     const lines = this.sheetPresentations.getRawValue();
@@ -522,6 +625,9 @@ export class ProductionComponent {
       if (row.controls.obtainedUnits.value !== units) {
         row.controls.obtainedUnits.setValue(units, { emitEvent: false });
       }
+      // La matriz también puede cambiar al agregar/quitar presentaciones o al
+      // aplicar una sugerencia: mantiene los kilos derivados de envases al día.
+      this.syncTotalKgFromUnits(row.controls.number.value);
     }
     this.sheetRevision.update((value) => value + 1);
   }
@@ -655,31 +761,25 @@ export class ProductionComponent {
     );
   }
 
-  /** Packaging material cost (USD per unit) for the given presentation. */
+  /**
+   * Packaging material cost (USD per unit) for the given presentation.
+   * Suma envase + tapa separada (cuando aplica) + etiqueta usando el mapeo
+   * compartido con el servidor.
+   */
   public sheetPackagingUnitCostFor(presentation: string): number {
-    switch (presentationTypeForCode(presentation)) {
-      case 'pote_20kg':
-        return this.materialRate(['rm-17'], [/(cu[nñ]ete|pote).*20\s*kg/i]);
-      case 'caja_20kg':
-        return this.materialRate(['rm-18'], [/caja.*20\s*kg/i]);
-      case 'pequena_250g':
-        return this.materialRate([], [/frasco.*250/i, /envase.*250/i]);
-      case 'pequena_300g':
-        return this.materialRate(['rm-22'], [/frasco.*300/i, /envase.*300/i]);
-      case 'caja_6kg':
-        return this.materialRate(['rm-23'], [/caja.*6\s*kg/i]);
-      case 'grande_1000g':
-        return this.materialRate(
-          [],
-          [/frasco.*1000/i, /frasco.*1\s*kg/i, /envase.*1000/i]
-        );
-      case 'galon_5kg':
-        return this.materialRate([], [/gal[oó]n.*5/i]);
-      case 'balde_15kg':
-        return this.materialRate([], [/balde.*15/i]);
-      default:
-        return 0;
-    }
+    const materials = this.api.rawMaterials().map((material) => ({
+      id: material.id,
+      code: material.code,
+      name: material.name,
+      costPerUnit: material.costPerUnit,
+    }));
+    return this.round(
+      calculatePackagingUnitCostPure(
+        materials,
+        presentationTypeForCode(presentation)
+      ),
+      2
+    );
   }
 
   public sheetUnitRates = computed(() => ({
@@ -722,7 +822,7 @@ export class ProductionComponent {
     );
   });
 
-  /** Presentation lines with the units captured across the six marmitas. */
+  /** Presentation lines with the units captured across every marmita. */
   public sheetPresentationRows = computed(() => {
     this.sheetRevision();
     const lines = this.sheetPresentations.getRawValue();
@@ -735,6 +835,8 @@ export class ProductionComponent {
       presentation: line.presentation,
       presentationKg: this.positive(line.presentationKg),
       units: unitsById.get(line.id) ?? 0,
+      unitRate: this.positive(line.unitRate),
+      packagingUnitCost: this.positive(line.packagingUnitCost),
     }));
   });
 
@@ -860,7 +962,7 @@ export class ProductionComponent {
   }
 
   /**
-   * Aplica la sugerencia `Kilos totales ÷ peso por envase` a las seis marmitas
+   * Aplica la sugerencia `Kilos totales ÷ peso por envase` a todas las marmitas
    * con una sola presentación. Sustituye capturas anteriores solo tras una
    * acción explícita y deja constancia en la estructura activa.
    */
@@ -907,9 +1009,12 @@ export class ProductionComponent {
   public sheetPresentationUnitsByMarmita(
     presentationIndex: number
   ): { number: number; units: number }[] {
-    return [1, 2, 3, 4, 5, 6].map((number) => ({
-      number,
-      units: this.sheetCellUnits(number, presentationIndex),
+    return this.sheetMarmitas.controls.map((row) => ({
+      number: row.controls.number.value,
+      units: this.sheetCellUnits(
+        row.controls.number.value,
+        presentationIndex
+      ),
     }));
   }
 
@@ -942,6 +1047,8 @@ export class ProductionComponent {
     // La celda capturada manda: sincroniza el total de la marmita sin volver a
     // derivar las unidades desde los kilos (eso sería sobrescribir al operario).
     this.recalculateObtainedUnits(marmitaNumber, false);
+    // Si no hay insumos, los kilos totales acompañan a las unidades capturadas.
+    this.syncTotalKgFromUnits(marmitaNumber);
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -953,8 +1060,16 @@ export class ProductionComponent {
       totals.totalKg > 0 ? materialsCost / totals.totalKg : 0;
 
     const presentations = this.sheetPresentationRows().map((line) => {
-      const packagingUnitCost = this.sheetPackagingUnitCostFor(line.presentation);
-      let unitRate = this.sheetUnitRateFor(line.presentation);
+      // Los costos guardados en la estructura (Paso 2) mandan; si la línea es
+      // nueva o no tiene snapshot, se costea con el catálogo vigente.
+      const packagingUnitCost =
+        line.packagingUnitCost > 0
+          ? line.packagingUnitCost
+          : this.sheetPackagingUnitCostFor(line.presentation);
+      let unitRate =
+        line.unitRate > 0
+          ? line.unitRate
+          : this.sheetUnitRateFor(line.presentation);
       if (unitRate <= 0) {
         unitRate = this.round(
           inputCostPerKg * line.presentationKg + packagingUnitCost,
@@ -1300,10 +1415,103 @@ export class ProductionComponent {
 
   // --- MANUAL PRODUCTION SHEET (PHYSICAL LOTE 72 FORMAT) ---
 
-  private recalculateTotalKg(number: number, force = false): void {
-    const row = this.sheetMarmitas.controls.find(
+  private sheetRowFor(number: number) {
+    return this.sheetMarmitas.controls.find(
       (control) => control.controls.number.value === number
     );
+  }
+
+  /**
+   * Kilos representados por las unidades capturadas en la matriz
+   * (unidades × kg/envase de cada presentación).
+   */
+  private unitsAssignedKg(number: number): number {
+    const row = this.sheetRowFor(number);
+    if (!row) return 0;
+    const lines = this.sheetPresentationLines();
+    return this.round(
+      row.controls.presentationUnits.getRawValue().reduce((sum, cell) => {
+        const line = lines.find((item) => item.id === cell.presentationId);
+        return (
+          sum +
+          this.round(
+            this.positive(cell.units) * (line?.presentationKg ?? 0)
+          )
+        );
+      }, 0)
+    );
+  }
+
+  /**
+   * Si no hay insumos ni kilos capturados manualmente, «Kilos totales» se
+   * deriva de las unidades envasadas para que nunca quede en cero ni
+   * desconectado de la matriz. No marca la fila como captura manual.
+   */
+  private syncTotalKgFromUnits(number: number): void {
+    if (this.manualTotalKgOverrides.has(number)) return;
+    const row = this.sheetRowFor(number);
+    if (!row) return;
+    const ingredientKg = calculateTotalKgFromIngredients(
+      {
+        guavaKg: this.positive(row.controls.guavaKg.value),
+        sugarKg: this.positive(row.controls.sugarKg.value),
+        starchKg: this.positive(row.controls.starchKg.value),
+        chemicalG: this.positive(row.controls.chemicalG.value),
+        acidG: this.positive(row.controls.acidG.value),
+      },
+      this.manualSheetForm.controls.packaging.controls.rendimiento.value
+    );
+    if (ingredientKg > 0) return;
+    const unitsKg = this.unitsAssignedKg(number);
+    if (unitsKg <= 0) return;
+    if (Math.abs(this.positive(row.controls.totalKg.value) - unitsKg) <= 0.01) {
+      return;
+    }
+    row.controls.totalKg.setValue(unitsKg, {emitEvent: false});
+    this.sheetRevision.update((value) => value + 1);
+  }
+
+  private syncAllTotalKgFromUnits(): void {
+    for (const row of this.sheetMarmitas.controls) {
+      this.syncTotalKgFromUnits(row.controls.number.value);
+    }
+  }
+
+  /**
+   * Trazabilidad legible de los kilos derivados de envases, por ejemplo
+   * «22 × 5 kg = 110 kg» o «4 × 5 kg + 18 × 20 kg = 380 kg».
+   */
+  public totalKgUnitsTrace(number: number): string {
+    this.sheetRevision();
+    const row = this.sheetRowFor(number);
+    if (!row) return '';
+    const lines = this.sheetPresentationLines();
+    const parts = row.controls.presentationUnits
+      .getRawValue()
+      .map((cell) => {
+        const line = lines.find((item) => item.id === cell.presentationId);
+        return {
+          units: this.positive(cell.units),
+          kg: this.positive(line?.presentationKg),
+        };
+      })
+      .filter((part) => part.units > 0 && part.kg > 0)
+      .map(
+        (part) =>
+          `${formatVeNumber(
+            part.units,
+            Number.isInteger(part.units) ? 0 : 2
+          )} × ${formatVeNumber(part.kg, 2)} kg`
+      );
+    if (parts.length === 0) return '';
+    return `${parts.join(' + ')} = ${formatVeNumber(
+      this.unitsAssignedKg(number),
+      2
+    )} kg`;
+  }
+
+  private recalculateTotalKg(number: number, force = false): void {
+    const row = this.sheetRowFor(number);
     if (!row) return;
     if (!force && this.manualTotalKgOverrides.has(number)) return;
 
@@ -1311,7 +1519,7 @@ export class ProductionComponent {
       this.sheetRevision.update((value) => value + 1);
     }
     const packaging = this.manualSheetForm.controls.packaging.getRawValue();
-    const totalKg = calculateTotalKgFromIngredients(
+    const ingredientKg = calculateTotalKgFromIngredients(
       {
         guavaKg: row.controls.guavaKg.value,
         sugarKg: row.controls.sugarKg.value,
@@ -1321,6 +1529,9 @@ export class ProductionComponent {
       },
       packaging.rendimiento
     );
+    // Sin insumos, los kilos se derivan de las unidades envasadas para que
+    // «Kilos totales» y la matriz hablen del mismo lote.
+    const totalKg = ingredientKg > 0 ? ingredientKg : this.unitsAssignedKg(number);
     if (row.controls.totalKg.value !== totalKg) {
       row.controls.totalKg.setValue(totalKg, { emitEvent: false });
       this.sheetRevision.update((value) => value + 1);
@@ -1404,12 +1615,16 @@ export class ProductionComponent {
     return this.manualTotalKgOverrides.has(number);
   }
 
+  /** True when "Kilos totales" was derived from the captured units. */
+  public isTotalKgFromUnits(number: number): boolean {
+    this.sheetRevision();
+    return Boolean(this.totalKgBreakdown(number)?.isFromUnits);
+  }
+
   /** Desglose auditable del peso capturado en una marmita. */
   public totalKgBreakdown(number: number) {
     this.sheetRevision();
-    const row = this.sheetMarmitas.controls.find(
-      (control) => control.controls.number.value === number
-    );
+    const row = this.sheetRowFor(number);
     if (!row) return null;
     return describeTotalKgCalculation(
       {
@@ -1421,7 +1636,8 @@ export class ProductionComponent {
       },
       this.manualSheetForm.controls.packaging.controls.rendimiento.value,
       this.positive(row.controls.totalKg.value),
-      this.manualTotalKgOverrides.has(number)
+      this.manualTotalKgOverrides.has(number),
+      this.unitsAssignedKg(number)
     );
   }
 
@@ -1497,6 +1713,9 @@ export class ProductionComponent {
         }
         this.syncLegacyPackaging();
       }
+      // El bloque superior de unidades también alimenta «Kilos totales»
+      // cuando la marmita no tiene insumos capturados.
+      this.syncTotalKgFromUnits(group.controls.number.value);
     });
     group.controls.presentationUnits.valueChanges.subscribe(() => {
       // Manual distribution across presentations: refresh the marmita total
@@ -1516,6 +1735,8 @@ export class ProductionComponent {
         }
       }
       this.syncLegacyPackaging();
+      // Sin insumos, «Kilos totales» se deriva de las unidades recién capturadas.
+      this.syncTotalKgFromUnits(group.controls.number.value);
       this.sheetRevision.update((value) => value + 1);
     });
 
@@ -1587,6 +1808,10 @@ export class ProductionComponent {
           label: line.label || this.presentationLabel(line),
           presentation: String(line.presentation),
           presentationKg: Number(line.presentationKg) || defaultPresentation.kg,
+          // Costos congelados en la estructura (Paso 1). Se conservan para que
+          // «Costos y valoración» muestre exactamente la misma valoración.
+          unitRate: line.unitRate,
+          packagingUnitCost: line.packagingUnitCost,
         }))
       : [
           {
@@ -1607,11 +1832,35 @@ export class ProductionComponent {
       this.sheetPresentations.push(this.buildPresentationGroup(line));
     }
 
-    for (let index = 1; index <= 6; index += 1) {
+    const sourceMarmitas = [...(structure?.marmitas ?? [])].sort(
+      (a, b) => Number(a.number) - Number(b.number)
+    );
+    // Sin estructura elegida, la planilla nueva se apoya en la última guardada:
+    // misma cantidad de marmitas y mismo peso por cesta.
+    const reference = structure ?? this.referenceLotStructure();
+    const referenceMarmitas = [...(reference?.marmitas ?? [])];
+    const referenceGuavaKg = referenceMarmitas.reduce(
+      (sum, row) => sum + this.positive(row.guavaKg),
+      0
+    );
+    const referenceBaskets = referenceMarmitas.reduce(
+      (sum, row) => sum + this.positive(row.basketsBase),
+      0
+    );
+    const referenceKgPerBasket =
+      this.positive(reference?.packaging.kgPerBasket) ||
+      kgPerBasketFromTotals(referenceGuavaKg, referenceBaskets) ||
+      DEFAULT_BASKET_KG;
+    const marmitaCount = Math.min(
+      Math.max(
+        sourceMarmitas.length || referenceMarmitas.length || 6,
+        MIN_MANUAL_SHEET_MARMITAS
+      ),
+      MAX_MANUAL_SHEET_MARMITAS
+    );
+    for (let index = 1; index <= marmitaCount; index += 1) {
       const group = this.buildMarmitaGroup(index);
-      const row = structure?.marmitas.find(
-        (entry) => Number(entry.number) === index
-      );
+      const row = sourceMarmitas[index - 1];
       if (row) {
         const cells = structureLines.map((line) => ({
           presentationId: line.id,
@@ -1662,9 +1911,12 @@ export class ProductionComponent {
         if (hasCapturedPresentationUnits(this.positive(row.obtainedUnits), cells)) {
           this.manualUnitsOverrides.add(index);
         }
-        // Los kilos de la estructura son la captura de origen y no se
-        // recalculan al heredar, aunque las unidades fueran solo sugeridas.
-        this.manualTotalKgOverrides.add(index);
+        // Los kilos capturados en la estructura son la captura de origen y no
+        // se recalculan al heredar. Si llegaron en cero pero hay unidades, se
+        // derivan de los envases (ver syncAllTotalKgFromUnits).
+        if (this.positive(row.totalKg) > 0) {
+          this.manualTotalKgOverrides.add(index);
+        }
       }
       this.sheetMarmitas.push(group);
     }
@@ -1690,7 +1942,7 @@ export class ProductionComponent {
           presentationKg:
             structure?.packaging.presentationKg || defaultPresentation.kg,
           kgPerBasket:
-            structure?.packaging.kgPerBasket || DEFAULT_BASKET_KG,
+            structure?.packaging.kgPerBasket || referenceKgPerBasket,
           cunetes: structure?.packaging.cunetes || 0,
           cajas: structure?.packaging.cajas || 0,
           rendimiento:
@@ -1704,6 +1956,9 @@ export class ProductionComponent {
     this.syncPresentationUnits();
     this.syncLegacyPackaging();
     this.suggestUnitsForUncapturedMarmitas();
+    // Estructuras viejas pueden traer kilos en 0 con unidades capturadas:
+    // se completan desde los envases sin marcarlos como captura manual.
+    this.syncAllTotalKgFromUnits();
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -2008,6 +2263,12 @@ export class ProductionComponent {
         );
         return;
       }
+      // El servidor usa la estructura como fuente de verdad de las marmitas.
+      // Persistimos la planilla actual (incluida la cantidad de filas) antes de
+      // crear la orden para que la producción refleje lo capturado en pantalla.
+      await this.api.updateLotStructure(structure.id, sheetPayload, {
+        silent: true,
+      });
       await this.api.createManualSheetProductionOrder({
         ...sheetPayload,
         lotStructureId: structure.id,

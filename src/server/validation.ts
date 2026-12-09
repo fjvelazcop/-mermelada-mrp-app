@@ -2,6 +2,10 @@ import { z, ZodError, type ZodType } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
 import { ApiError, badRequest } from './errors.js';
 import { findBank } from '../app/core/data/venezuelan-banks.js';
+import {
+  MAX_MANUAL_SHEET_MARMITAS,
+  MIN_MANUAL_SHEET_MARMITAS,
+} from '../app/core/models/erp.models.js';
 
 /**
  * Request payload validation with zod.
@@ -327,7 +331,11 @@ const sheetIngredientMaterialIdsSchema = z
   .optional();
 
 export const manualProductionSheetRowSchema = z.object({
-  number: z.coerce.number().int().min(1).max(6),
+  number: z.coerce
+    .number()
+    .int()
+    .min(MIN_MANUAL_SHEET_MARMITAS)
+    .max(MAX_MANUAL_SHEET_MARMITAS),
   basketsBase: money,
   guavaKg: money,
   sugarKg: money,
@@ -354,7 +362,10 @@ const manualProductionSheetOrderBase = z.object({
   productName: z.string().trim().max(120).optional(),
   expirationDate: dateLike.optional(),
   ingredientMaterialIds: sheetIngredientMaterialIdsSchema,
-  marmitas: z.array(manualProductionSheetRowSchema).length(6),
+  marmitas: z
+    .array(manualProductionSheetRowSchema)
+    .min(MIN_MANUAL_SHEET_MARMITAS)
+    .max(MAX_MANUAL_SHEET_MARMITAS),
   packaging: z.object({
     presentationKg: positive,
     // Peso de la cesta de guayaba. Es informativo: no sustituye a los kilos

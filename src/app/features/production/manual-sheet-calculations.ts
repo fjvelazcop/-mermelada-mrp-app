@@ -104,6 +104,10 @@ export interface TotalKgBreakdown {
   estimatedKg: number;
   capturedKg: number;
   isManual: boolean;
+  /** Kilos represented by the units captured in the presentation matrix. */
+  unitsKg: number;
+  /** True when `capturedKg` was derived from units because there are no ingredients. */
+  isFromUnits: boolean;
   mermaKg: number;
 }
 
@@ -111,6 +115,8 @@ export interface TotalKgBreakdown {
  * Desglose exacto de "Kilos totales": suma de insumos (gramos convertidos a
  * kilos), estimación por rendimiento y, si el operador capturó el peso,
  * cuándo y por qué difiere de la estimación. El agua/gasoil nunca entra.
+ * Cuando no hay insumos y el peso se derivó de las unidades envasadas, el
+ * desglose lo marca como «desde envases» en lugar de «manual».
  * `manuallyOverridden` toma la señal real del formulario para que el texto
  * concuerde con el badge «manual» aunque el peso capturado iguale al estimado.
  */
@@ -118,7 +124,8 @@ export function describeTotalKgCalculation(
   input: IngredientMassInput,
   yieldPercent: number,
   capturedTotalKg: number,
-  manuallyOverridden?: boolean
+  manuallyOverridden?: boolean,
+  unitsKg = 0
 ): TotalKgBreakdown {
   const lines: TotalKgBreakdownLine[] = [
     {label: 'Guayaba', detail: `${roundSheetValue(input.guavaKg)} kg`, kg: roundSheetValue(nonNegative(input.guavaKg))},
@@ -139,6 +146,13 @@ export function describeTotalKgCalculation(
   const normalizedYield = normalizeYieldPercent(yieldPercent);
   const estimatedKg = calculateTotalKgFromIngredients(input, normalizedYield);
   const capturedKg = roundSheetValue(nonNegative(capturedTotalKg));
+  const roundedUnitsKg = roundSheetValue(nonNegative(unitsKg));
+  const derivedFromUnits =
+    estimatedKg <= 0 &&
+    roundedUnitsKg > 0 &&
+    Math.abs(capturedKg - roundedUnitsKg) <= 0.01;
+  const manual =
+    manuallyOverridden ?? (capturedKg !== estimatedKg && !derivedFromUnits);
 
   return {
     lines,
@@ -146,7 +160,9 @@ export function describeTotalKgCalculation(
     yieldPercent: normalizedYield,
     estimatedKg,
     capturedKg,
-    isManual: manuallyOverridden ?? (capturedKg !== estimatedKg),
+    isManual: manual,
+    unitsKg: roundedUnitsKg,
+    isFromUnits: !manual && derivedFromUnits,
     mermaKg: calculateMermaKg(ingredientKg, capturedKg),
   };
 }
@@ -727,7 +743,7 @@ export interface SheetReconciliationInput {
   matrix: SheetMatrixTotals;
   /** `sheetTotals.obtainedUnits`: units derived from the editable kilos. */
   obtainedUnits: number;
-  /** Sum of the six `totalKg` controls, independent of the matrix. */
+  /** Sum of every `totalKg` control, independent of the matrix. */
   estimatedKg: number;
   /** Per-presentation packaging cost as valued by `sheetCosts`. */
   presentationPackagingCosts: {id: string; packagingCost: number}[];

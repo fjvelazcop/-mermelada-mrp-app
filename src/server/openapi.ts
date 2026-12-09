@@ -5,6 +5,11 @@
  * Both routes are public even when authentication is enabled.
  */
 
+import {
+  MAX_MANUAL_SHEET_MARMITAS,
+  MIN_MANUAL_SHEET_MARMITAS,
+} from '../app/core/models/erp.models.js';
+
 type JsonObject = Record<string, unknown>;
 
 const ref = (name: string): JsonObject => ({
@@ -522,7 +527,7 @@ const paths: Record<string, JsonObject> = {
       tags: ['Producción'],
       summary: 'Crear la estructura base de un lote (Paso 1)',
       description:
-        'Registra lote, fecha, insumos, presentaciones y las seis marmitas. No descuenta inventario, crea movimientos ni asientos.',
+        'Registra lote, fecha, insumos, presentaciones y las marmitas capturadas (1 a 50). No descuenta inventario, crea movimientos ni asientos. El servidor fija el snapshot de costos de cada presentación (`unitRate` y `packagingUnitCost` con envase + tapa + etiqueta) que luego hereda el Paso 2.',
       requestBody: requestBody(ref('ProductionLotStructureInput')),
       responses: {
         201: jsonResponse('Estructura creada', ref('ProductionLotStructure')),
@@ -580,7 +585,7 @@ const paths: Record<string, JsonObject> = {
       summary:
         'Registrar planilla manual de marmitas y descontar inventario (solo Administrador)',
       description:
-        'Paso 2 y 3: exige `lotStructureId`, hereda la planilla completa de la estructura del Paso 1, valida stock, costea insumos y empaques con las tarifas vigentes y, si `processImmediately` es verdadero, procesa la orden en la misma operación. Si falla, no se crea la orden ni se descuenta inventario. Un lote ya registrado (no anulado) o una estructura ya vinculada se rechazan para evitar doble descuento.',
+        'Paso 2 y 3: exige `lotStructureId`, hereda la planilla completa de la estructura del Paso 1, valida stock, descuenta y costea el empaque completo por presentación (envase + tapa separada cuando aplica + etiqueta) y usa el snapshot de costos guardado en la estructura (`unitRate`/`packagingUnitCost`); si `processImmediately` es verdadero, procesa la orden en la misma operación. El consumo de empaque se acumula por `materialId` para no duplicar una etiqueta compartida entre pote y caja. Si falla, no se crea la orden ni se descuenta inventario. Un lote ya registrado (no anulado) o una estructura ya vinculada se rechazan para evitar doble descuento.',
       requestBody: requestBody(ref('ManualProductionSheetInput')),
       responses: {
         201: jsonResponse('Planilla registrada', ref('ProductionOrder')),
@@ -2487,8 +2492,10 @@ const schemas: Record<string, JsonObject> = {
       },
       marmitas: {
         type: 'array',
-        minItems: 6,
-        maxItems: 6,
+        description:
+          'Una fila por marmita, numeradas de forma consecutiva desde 1 hasta N.',
+        minItems: MIN_MANUAL_SHEET_MARMITAS,
+        maxItems: MAX_MANUAL_SHEET_MARMITAS,
         items: ref('ManualProductionSheetMarmitaInput'),
       },
       packaging: {
@@ -2505,6 +2512,24 @@ const schemas: Record<string, JsonObject> = {
           cunetes: number,
           cajas: number,
           rendimiento: number,
+          presentations: {
+            type: 'array',
+            description:
+              'Líneas de presentación. El servidor fija `unitRate` y `packagingUnitCost` (envase + tapa + etiqueta) como snapshot de la estructura.',
+            items: {
+              type: 'object',
+              required: ['id', 'presentation', 'presentationKg'],
+              properties: {
+                id: string,
+                label: string,
+                presentation: { type: 'string', enum: presentationEnum },
+                presentationKg: { type: 'number', exclusiveMinimum: 0 },
+                units: number,
+                unitRate: number,
+                packagingUnitCost: number,
+              },
+            },
+          },
         },
       },
       commitmentReference: string,
@@ -2524,6 +2549,11 @@ const schemas: Record<string, JsonObject> = {
       status: { type: 'string', enum: ['activa', 'vinculada'] },
       linkedOrderId: string,
       linkedOrderNumber: string,
+      costVersion: {
+        type: 'integer',
+        description:
+          'Versión del snapshot de costos. Las estructuras viejas se recalculan una sola vez para incluir etiquetas y tapas.',
+      },
       createdAt: string,
       createdBy: string,
       updatedAt: string,
@@ -2550,9 +2580,10 @@ const schemas: Record<string, JsonObject> = {
       expirationDate: date,
       marmitas: {
         type: 'array',
-        description: 'Exactamente seis marmitas (Marmita 1 a Marmita 6).',
-        minItems: 6,
-        maxItems: 6,
+        description:
+          'Marmitas capturadas, numeradas de forma consecutiva desde 1 hasta N.',
+        minItems: MIN_MANUAL_SHEET_MARMITAS,
+        maxItems: MAX_MANUAL_SHEET_MARMITAS,
         items: ref('ManualProductionSheetMarmitaInput'),
       },
       packaging: {
@@ -2574,6 +2605,23 @@ const schemas: Record<string, JsonObject> = {
             maximum: 100,
             description:
               'Rendimiento de insumos a producto terminado, en porcentaje. Si se omite, el servidor usa 88.6 %.',
+          },
+          presentations: {
+            type: 'array',
+            description:
+              'Presentaciones heredadas de la estructura. El servidor usa su snapshot de costos (`unitRate`/`packagingUnitCost`) para valorar la orden.',
+            items: {
+              type: 'object',
+              properties: {
+                id: string,
+                label: string,
+                presentation: { type: 'string', enum: presentationEnum },
+                presentationKg: { type: 'number', exclusiveMinimum: 0 },
+                units: number,
+                unitRate: number,
+                packagingUnitCost: number,
+              },
+            },
           },
         },
       },
@@ -2636,6 +2684,25 @@ const schemas: Record<string, JsonObject> = {
               cajaUnitRate: number,
               cunetePackagingUnitCost: number,
               cajaPackagingUnitCost: number,
+              presentations: {
+                type: 'array',
+                description:
+                  'Valoración por presentación con el snapshot de costos heredado de la estructura.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: string,
+                    label: string,
+                    presentation: { type: 'string', enum: presentationEnum },
+                    presentationKg: number,
+                    units: number,
+                    unitRate: number,
+                    packagingUnitCost: number,
+                    productionValue: number,
+                    packagingCost: number,
+                  },
+                },
+              },
             },
           },
           totals: {

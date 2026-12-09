@@ -57,6 +57,35 @@ describe('Snapshot local de estructura de costos', () => {
     });
   });
 
+  it('separa el galón combinado y alinea la etiqueta 20kg con el maestro', () => {
+    const legacy: CostingSnapshot = {
+      ...snapshot,
+      packaging20k: [
+        {id: 'pkg-1', presentation: 'Potes 20kg', unitCost: 5.28},
+        {
+          id: 'pkg-2',
+          presentation: 'Etiquetas',
+          quantity: 500,
+          totalAmount: 247.5,
+          unitCost: 0.62,
+        },
+      ],
+      packagingGalon: [
+        {id: 'gal-1', presentation: 'Envase Galón 5kg + Etiqueta', unitCost: 2.61},
+      ],
+    };
+
+    const restored = parseCostingSnapshot(JSON.stringify(legacy));
+
+    expect(restored?.packagingGalon.map((item) => item.presentation)).toEqual([
+      'Envase Galón 5kg',
+      'Etiqueta Galón 5kg',
+    ]);
+    expect(restored?.packagingGalon.reduce((sum, item) => sum + item.unitCost, 0)).toBe(1.63);
+    expect(restored?.packaging20k[1].unitCost).toBe(0.28);
+    expect(restored?.packaging20k[1].totalAmount).toBe(140);
+  });
+
   it('ignora JSON inválido o vacío', () => {
     expect(parseCostingSnapshot('')).toBeNull();
     expect(parseCostingSnapshot('{no-es-json')).toBeNull();

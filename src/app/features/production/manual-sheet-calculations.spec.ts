@@ -160,6 +160,24 @@ describe('manual sheet calculations', () => {
       expect(describeTotalKgCalculation(input, 88.6, 88.6, false).isManual).toBe(false);
       expect(describeTotalKgCalculation(input, 88.6, 88.6).isManual).toBe(false);
     });
+
+    it('marca los kilos derivados de envases cuando no hay insumos', () => {
+      const empty = {
+        guavaKg: 0,
+        sugarKg: 0,
+        starchKg: 0,
+        chemicalG: 0,
+        acidG: 0,
+      };
+      const breakdown = describeTotalKgCalculation(empty, 88.6, 110, false, 110);
+
+      expect(breakdown.estimatedKg).toBe(0);
+      expect(breakdown.capturedKg).toBe(110);
+      expect(breakdown.unitsKg).toBe(110);
+      expect(breakdown.isFromUnits).toBe(true);
+      expect(breakdown.isManual).toBe(false);
+      expect(breakdown.mermaKg).toBe(0);
+    });
   });
 
   describe('calculateObtainedUnits', () => {
@@ -596,6 +614,44 @@ describe('manual sheet calculations', () => {
           packagingCost: 22,
         }).ok
       ).toBe(true);
+    });
+
+    it('cuadra cuatro marmitas con una presentación', () => {
+      const aggregates = calculateSheetAggregates(
+        [1, 2, 3, 4].map((number) => ({
+          number,
+          totalKg: 10,
+          obtainedUnits: 2,
+          presentationUnits: [{presentationId: 'g5', units: 2}],
+        })),
+        [{id: 'g5', presentationKg: 5}]
+      );
+
+      expect(aggregates.totals.totalKg).toBe(40);
+      expect(aggregates.totals.obtainedUnits).toBe(8);
+      expect(aggregates.matrix.marmitas).toHaveLength(4);
+      expect(aggregates.matrix.totalUnits).toBe(8);
+      expect(aggregates.presentationUnits).toEqual([{id: 'g5', units: 8}]);
+      expect(aggregates.matrix.assignedKg).toBe(40);
+    });
+
+    it('cuadra ocho marmitas con una presentación', () => {
+      const aggregates = calculateSheetAggregates(
+        [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({
+          number,
+          totalKg: 20,
+          obtainedUnits: 4,
+          presentationUnits: [{presentationId: 'g5', units: 4}],
+        })),
+        [{id: 'g5', presentationKg: 5}]
+      );
+
+      expect(aggregates.totals.totalKg).toBe(160);
+      expect(aggregates.totals.obtainedUnits).toBe(32);
+      expect(aggregates.matrix.marmitas).toHaveLength(8);
+      expect(aggregates.matrix.totalUnits).toBe(32);
+      expect(aggregates.presentationUnits).toEqual([{id: 'g5', units: 32}]);
+      expect(aggregates.matrix.assignedKg).toBe(160);
     });
 
     it('suma las cestas capturadas junto al resto de totales', () => {

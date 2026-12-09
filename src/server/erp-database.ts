@@ -12,6 +12,8 @@ import {
   ProductionOrder,
   ProductionOrderFormula,
   ProductionMarmitaSheetRow,
+  MIN_MANUAL_SHEET_MARMITAS,
+  MAX_MANUAL_SHEET_MARMITAS,
   ProductionSheetTotals,
   ProductionSheetCosts,
   ProductionSheetPresentationLine,
@@ -80,6 +82,7 @@ import {
   OpeningLegalEntityDraft,
   OpeningShareholder,
   summarizeOpening,
+  PRODUCTION_LOT_STRUCTURE_COST_VERSION,
 } from '../app/core/models/erp.models.js';
 import type {
   ManualSheetIngredientKey,
@@ -89,6 +92,9 @@ import {
   normalizeManualSheetIngredientQuantity,
   resolveManualSheetIngredientMaterial,
 } from '../app/core/utils/manual-sheet-ingredients.js';
+import {
+  MANUAL_SHEET_PACKAGING_SPECS,
+} from '../app/core/utils/manual-sheet-packaging.js';
 import {
   lotNumberEquals,
   normalizeLotNumber,
@@ -406,6 +412,32 @@ const PRESENTATION_PACKAGING_MATERIALS: RawMaterial[] = [
     lastRestockDate: '',
     notes: 'Empaque para la presentación de 6 kg; stock inicial cero',
   },
+  {
+    id: 'rm-24',
+    code: 'MP-EMP-17',
+    name: 'Etiqueta Adhesiva Mermelada Guayaba 300 g',
+    category: 'etiquetas',
+    currentStock: 0,
+    minStock: 50,
+    unit: 'unidades',
+    costPerUnit: 0.09,
+    supplier: 'Plásticos Industriales del Centro',
+    lastRestockDate: '',
+    notes: 'Etiqueta para la presentación de 300 gramos; stock inicial cero',
+  },
+  {
+    id: 'rm-25',
+    code: 'MP-EMP-18',
+    name: 'Etiqueta Adhesiva Mermelada Guayaba 6 kg',
+    category: 'etiquetas',
+    currentStock: 0,
+    minStock: 20,
+    unit: 'unidades',
+    costPerUnit: 0.14,
+    supplier: 'Cartones del Centro',
+    lastRestockDate: '',
+    notes: 'Etiqueta para la presentación de 6 kg; stock inicial cero',
+  },
 ];
 
 /** Finished goods for the added presentations, with zero opening stock. */
@@ -473,6 +505,52 @@ function ensurePresentationFinishedGoods(state: DatabaseState): boolean {
       state.finishedGoods.push({ ...product });
       changed = true;
     }
+  }
+  return changed;
+}
+
+/**
+ * Recalcula una sola vez el snapshot de costos de las estructuras viejas para
+ * que el empaque incluya envase + tapa + etiqueta y la valoración coincida con
+ * el motor actual. No toca órdenes históricas.
+ */
+function ensureLotStructureCostSnapshots(state: DatabaseState): boolean {
+  let changed = false;
+  for (const structure of state.lotStructures || []) {
+    if (structure.costVersion === PRODUCTION_LOT_STRUCTURE_COST_VERSION) {
+      continue;
+    }
+    const lines = structure.packaging?.presentations;
+    if (Array.isArray(lines)) {
+      for (const line of lines) {
+        const presentation = presentationTypeForCode(String(line.presentation));
+        const specs = MANUAL_SHEET_PACKAGING_SPECS[presentation];
+        let packagingUnitCost = 0;
+        if (specs && specs.length > 0) {
+          for (const spec of specs) {
+            const material = state.rawMaterials.find(
+              (item) =>
+                spec.ids.includes(item.id) ||
+                spec.codes.includes(item.code) ||
+                spec.pattern.test(item.name)
+            );
+            if (material) packagingUnitCost += material.costPerUnit;
+          }
+        }
+        line.packagingUnitCost = Number(packagingUnitCost.toFixed(4));
+        const finishedGood = state.finishedGoods.find(
+          (good) =>
+            good.presentation === presentation &&
+            good.flavor === 'Guayaba Criolla'
+        );
+        const unitRate = Number((finishedGood?.baseCost || 0).toFixed(4));
+        if (unitRate > 0) {
+          line.unitRate = unitRate;
+        }
+      }
+    }
+    structure.costVersion = PRODUCTION_LOT_STRUCTURE_COST_VERSION;
+    changed = true;
   }
   return changed;
 }
@@ -2193,6 +2271,7 @@ export class ErpDatabase {
       const catalogsChanged = ensureCatalogs(this.state);
       const materialsChanged = ensureProductionSheetMaterials(this.state);
       const finishedGoodsChanged = ensurePresentationFinishedGoods(this.state);
+      const structureCostsChanged = ensureLotStructureCostSnapshots(this.state);
       const phaseZeroChanged = ensureFiscalPhaseZeroSeeds(this.state);
       const openingMissing =
         !persisted.accountingOpening ||
@@ -2203,6 +2282,7 @@ export class ErpDatabase {
         catalogsChanged ||
         materialsChanged ||
         finishedGoodsChanged ||
+        structureCostsChanged ||
         phaseZeroChanged ||
         openingMissing
       ) {
@@ -2270,6 +2350,7 @@ export class ErpDatabase {
     ensureCatalogs(this.state);
     ensureProductionSheetMaterials(this.state);
     ensurePresentationFinishedGoods(this.state);
+    ensureLotStructureCostSnapshots(this.state);
     ensureFiscalPhaseZeroSeeds(this.state);
     this.backfillAccountingHashes();
     this.persist();
@@ -2546,6 +2627,22 @@ export class ErpDatabase {
     return this.state.lotStructures;
   }
 
+  /**
+   * La numeración de las marmitas es parte del contrato: los cálculos y la UI
+   * usan `number` para identificar filas. Exigimos 1..N sin huecos ni duplicados.
+   */
+  private assertSequentialMarmitas(
+    marmitas: Pick<ProductionMarmitaSheetRow, 'number'>[],
+    label: string
+  ): void {
+    const sequential = [...marmitas]
+      .sort((a, b) => Number(a.number) - Number(b.number))
+      .every((row, index) => Number(row.number) === index + 1);
+    if (!sequential) {
+      throw new Error(`${label} deben numerarse de forma consecutiva desde 1`);
+    }
+  }
+
   private normalizeLotStructureData(input: {
     lotNumber: string;
     productionDate: string;
@@ -2574,6 +2671,7 @@ export class ErpDatabase {
     | 'packaging'
     | 'commitmentReference'
     | 'operatorNotes'
+    | 'costVersion'
   > {
     const lotNumber = normalizeLotNumber(input.lotNumber, input.productionDate);
     if (!lotNumber) throw new Error('El número de lote es obligatorio');
@@ -2595,20 +2693,30 @@ export class ErpDatabase {
     }
     const yieldRate = yieldPercent / 100;
     const presentationKg = this.round(input.packaging.presentationKg, 4);
-    const presentations = input.packaging.presentations?.map((line) => ({
-      id: String(line.id),
-      label: line.label || String(line.presentation),
-      presentation: presentationTypeForCode(line.presentation),
-      presentationKg: this.round(line.presentationKg, 4),
-      // Recalculado desde las seis marmitas para que la estructura y la planilla
-      // heredada cuadren exactamente.
-      units: 0,
-      unitRate: line.unitRate === undefined ? undefined : this.round(line.unitRate, 4),
-      packagingUnitCost:
-        line.packagingUnitCost === undefined
-          ? undefined
-          : this.round(line.packagingUnitCost, 4),
-    }));
+    const presentations = input.packaging.presentations?.map((line) => {
+      const presentation = presentationTypeForCode(line.presentation);
+      // El servidor fija el snapshot: tarifa del producto terminado vigente y
+      // costo del empaque completo (envase + tapa + etiqueta). Las tarifas que
+      // envíe el cliente se ignoran para que la estructura y la orden usen la
+      // misma valoración.
+      let unitRate = this.presentationUnitRate(presentation);
+      if (unitRate <= 0) {
+        unitRate = this.round(line.unitRate ?? 0, 4);
+      }
+      return {
+        id: String(line.id),
+        label: line.label || String(line.presentation),
+        presentation,
+        presentationKg: this.round(line.presentationKg, 4),
+        // Recalculado desde todas las marmitas para que la estructura y la
+        // planilla heredada cuadren exactamente.
+        units: 0,
+        unitRate: this.round(unitRate, 4),
+        packagingUnitCost: this.computePackagingUnitCostForPresentation(
+          presentation
+        ),
+      };
+    });
     const multiPresentation = Boolean(presentations && presentations.length > 1);
 
     const marmitas = [...(input.marmitas || [])]
@@ -2678,9 +2786,15 @@ export class ErpDatabase {
           presentationUnits,
         };
       });
-    if (marmitas.length !== 6) {
-      throw new Error('La estructura debe contener exactamente seis marmitas');
+    if (
+      marmitas.length < MIN_MANUAL_SHEET_MARMITAS ||
+      marmitas.length > MAX_MANUAL_SHEET_MARMITAS
+    ) {
+      throw new Error(
+        `La estructura debe contener entre ${MIN_MANUAL_SHEET_MARMITAS} y ${MAX_MANUAL_SHEET_MARMITAS} marmitas`
+      );
     }
+    this.assertSequentialMarmitas(marmitas, 'Las marmitas de la estructura');
     const invalid = marmitas.find((row) =>
       [
         row.basketsBase,
@@ -2734,6 +2848,7 @@ export class ErpDatabase {
       packaging,
       commitmentReference: input.commitmentReference,
       operatorNotes: input.operatorNotes,
+      costVersion: PRODUCTION_LOT_STRUCTURE_COST_VERSION,
     };
   }
 
@@ -3805,6 +3920,39 @@ export class ErpDatabase {
     );
   }
 
+  /**
+   * Resuelve todos los materiales de empaque para una presentación dado su
+   * especificación (puede incluir envase, tapa y etiqueta). Cada material se
+   * consume por la cantidad de unidades producidas. Si un material requerido
+   * no existe en el maestro, lanza un error con el nombre de la presentación.
+   */
+  private resolvePackagingMaterialsForPresentation(
+    spec: { kind: string; ids: string[]; codes: string[]; pattern: RegExp }[],
+    units: number,
+    presentationLabel: string
+  ): { material: RawMaterial; quantity: number }[] {
+    const result: { material: RawMaterial; quantity: number }[] = [];
+    const kindLabels: Record<string, string> = {
+      envase: 'envase',
+      tapa: 'tapa',
+      etiqueta: 'etiqueta',
+    };
+
+    for (const s of spec) {
+      const material = this.findSheetRawMaterial(s.ids, s.codes, s.pattern);
+      if (!material) {
+        throw new Error(
+          `No se encontró ${kindLabels[s.kind] || 'el empaque'} de ${presentationLabel}. Regístrelo en inventario antes de guardar la planilla.`
+        );
+      }
+      if (units > 0) {
+        result.push({ material, quantity: units });
+      }
+    }
+
+    return result;
+  }
+
   private presentationUnitRate(presentation: PresentationType): number {
     const finishedGood = this.state.finishedGoods.find(
       (good) =>
@@ -3815,56 +3963,53 @@ export class ErpDatabase {
   }
 
   /**
+   * Costo unitario del empaque completo (envase + tapa + etiqueta) de una
+   * presentación, usando el mapeo compartido y el maestro vigente.
+   */
+  private computePackagingUnitCostForPresentation(
+    presentation: PresentationType
+  ): number {
+    const specs =
+      MANUAL_SHEET_PACKAGING_SPECS[presentationTypeForCode(presentation)];
+    if (!specs || specs.length === 0) return 0;
+    let total = 0;
+    for (const spec of specs) {
+      const material = this.findSheetRawMaterial(
+        spec.ids,
+        spec.codes,
+        spec.pattern
+      );
+      if (material) total += material.costPerUnit;
+    }
+    return this.round(total, 4);
+  }
+
+  /**
    * Packaging raw material used by a presentation. Returns undefined for
    * custom presentations that do not consume a known packaging material.
    */
+  /**
+   * Obtiene las especificaciones de empaque para una presentación dada.
+   * Delega a la utilidad compartida MANUAL_SHEET_PACKAGING_SPECS.
+   * Devuelve un array de especifications, una por cada tipo de material (envase, tapa, etiqueta).
+   * Retorna undefined para presentaciones no reconocidas (otra).
+   */
   private manualSheetPackagingSpec(
     presentation: PresentationType
-  ): { ids: string[]; codes: string[]; pattern: RegExp } | undefined {
-    switch (presentation) {
-      case 'pote_20kg':
-        return {
-          ids: ['rm-17'],
-          codes: ['MP-EMP-12'],
-          pattern: /(cu[nñ]ete|pote).*20\s*kg/i,
-        };
-      case 'caja_20kg':
-        return {
-          ids: ['rm-18'],
-          codes: ['MP-EMP-13'],
-          pattern: /caja.*20\s*kg/i,
-        };
-      case 'pequena_250g':
-        return {
-          ids: ['rm-6'],
-          codes: ['MP-EMP-01'],
-          pattern: /frasco.*250|envase.*250/i,
-        };
-      case 'pequena_300g':
-        return {
-          ids: ['rm-22'],
-          codes: ['MP-EMP-15'],
-          pattern: /frasco.*300|envase.*300/i,
-        };
-      case 'caja_6kg':
-        return {
-          ids: ['rm-23'],
-          codes: ['MP-EMP-16'],
-          pattern: /caja.*6\s*kg/i,
-        };
-      case 'grande_1000g':
-        return {
-          ids: ['rm-8'],
-          codes: ['MP-EMP-03'],
-          pattern: /frasco.*1000|frasco.*1\s*kg|envase.*1000/i,
-        };
-      case 'galon_5kg':
-        return { ids: ['rm-13'], codes: ['MP-EMP-08'], pattern: /gal[oó]n.*5/i };
-      case 'balde_15kg':
-        return { ids: ['rm-15'], codes: ['MP-EMP-10'], pattern: /balde.*15/i };
-      default:
-        return undefined;
+  ): { kind: string; ids: string[]; codes: string[]; pattern: RegExp }[] | undefined {
+    // Usar el mapeo compartido del cliente/servidor
+    const presentationCode = presentationTypeForCode(presentation);
+    const specs = MANUAL_SHEET_PACKAGING_SPECS[presentationCode];
+    if (!specs || specs.length === 0) {
+      return undefined;
     }
+    // Convertir al formato interno esperado por el código que sigue
+    return specs.map((spec) => ({
+      kind: spec.kind,
+      ids: spec.ids,
+      codes: spec.codes,
+      pattern: spec.pattern,
+    }));
   }
 
   /**
@@ -3970,9 +4115,19 @@ export class ErpDatabase {
     },
     actor: { userId: string; userName: string; userRole: string }
   ): ProductionOrder {
-    if (!input.marmitas || input.marmitas.length !== 6) {
-      throw new Error('La planilla manual debe contener exactamente seis marmitas');
+    if (
+      !input.marmitas ||
+      input.marmitas.length < MIN_MANUAL_SHEET_MARMITAS ||
+      input.marmitas.length > MAX_MANUAL_SHEET_MARMITAS
+    ) {
+      throw new Error(
+        `La planilla manual debe contener entre ${MIN_MANUAL_SHEET_MARMITAS} y ${MAX_MANUAL_SHEET_MARMITAS} marmitas`
+      );
     }
+    this.assertSequentialMarmitas(
+      input.marmitas,
+      'Las marmitas de la planilla manual'
+    );
 
     const hasPresentationLines = Boolean(
       input.packaging.presentations?.length
@@ -4357,50 +4512,65 @@ export class ErpDatabase {
     let cajaPackagingUnitCost = 0;
     const packagingUnitCosts = new Map<string, number>();
 
-    // Consume the packaging material of every presentation line. Legacy sheets
-    // only produce pote/caja lines, so this path stays equivalent for them.
+    // Consume the packaging material of every presentation line.
+    // Now resolves all materials: envase, tapa y etiqueta.
+    // Se acumula por materialId para evitar duplicados cuando dos presentaciones
+    // comparten el mismo insumo (ej. rm-19 entre pote y caja).
     for (const line of presentationUnitTotals) {
       const def = line.def;
       const units = line.units;
-      let packagingUnitCost = def.suppliedPackagingUnitCost;
+
+      // Obtener las especificaciones de empaque para esta presentación
       const spec = this.manualSheetPackagingSpec(def.presentation);
       if (spec) {
-        const material = this.findSheetRawMaterial(
-          spec.ids,
-          spec.codes,
-          spec.pattern
+        // Resolver todos los materiales de la especificación (envase + tapa + etiqueta)
+        const materials = this.resolvePackagingMaterialsForPresentation(
+          spec,
+          units,
+          def.label
         );
-        if (!material) {
-          const label =
-            def.presentation === 'pote_20kg'
-              ? 'cuñete 20kg'
-              : def.presentation === 'caja_20kg'
-                ? 'caja 20kg'
-                : def.label;
-          throw new Error(
-            `No se encontró el empaque de ${label}. Regístrelo en inventario antes de guardar la planilla.`
-          );
-        }
-        packagingUnitCost = material.costPerUnit;
-        if (units > 0) {
-          const totalCost = this.round(units * material.costPerUnit, 2);
+
+        // Sumar los costos de todos los materiales al empaque y acumular el
+        // consumo por materialId (evita duplicar rm-19 entre pote y caja).
+        let linePackagingUnitCost = 0;
+        for (const { material, quantity } of materials) {
+          if (quantity <= 0) continue;
+          const totalCost = this.round(quantity * material.costPerUnit, 2);
           packagingCost = this.round(packagingCost + totalCost, 2);
-          consumed.set(`${material.id}::${def.id}`, {
-            materialId: material.id,
-            materialName: material.name,
-            quantityConsumed: units,
-            unit: material.unit,
-            unitCost: material.costPerUnit,
-            totalCost,
-          });
+          linePackagingUnitCost = this.round(
+            linePackagingUnitCost + material.costPerUnit,
+            4
+          );
+
+          const existing = consumed.get(material.id);
+          if (existing) {
+            existing.quantityConsumed = this.round(
+              existing.quantityConsumed + quantity,
+              4
+            );
+            existing.totalCost = this.round(existing.totalCost + totalCost, 2);
+          } else {
+            consumed.set(material.id, {
+              materialId: material.id,
+              materialName: material.name,
+              quantityConsumed: quantity,
+              unit: material.unit,
+              unitCost: material.costPerUnit,
+              totalCost,
+            });
+          }
         }
+
+        packagingUnitCosts.set(def.id, linePackagingUnitCost);
+      } else {
+        packagingUnitCosts.set(def.id, 0);
       }
-      packagingUnitCosts.set(def.id, packagingUnitCost);
+
       if (def.presentation === 'pote_20kg') {
-        cunetePackagingUnitCost = packagingUnitCost;
+        cunetePackagingUnitCost = packagingUnitCosts.get(def.id) ?? 0;
       }
       if (def.presentation === 'caja_20kg') {
-        cajaPackagingUnitCost = packagingUnitCost;
+        cajaPackagingUnitCost = packagingUnitCosts.get(def.id) ?? 0;
       }
     }
 
@@ -4409,11 +4579,18 @@ export class ErpDatabase {
       totalInputKg > 0 ? materialsCost / totalInputKg : 0;
     const presentationCosts: ProductionSheetPresentationCost[] =
       presentationUnitTotals.map(({ def, units }) => {
-        const packagingUnitCost = packagingUnitCosts.get(def.id) ?? 0;
-        // La tarifa canónica es el `baseCost` del producto terminado en BD.
-        // El valor enviado por el cliente se ignora: sincronizar planillas con
-        // tarifas viejas dejaría una valoración distinta a la del catálogo.
-        let unitRate = this.presentationUnitRate(def.presentation);
+        // La estructura del lote manda: usa el snapshot de costos heredado si
+        // existe. Solo si la línea no trae snapshot (estructura vieja o nueva)
+        // se cae al catálogo vigente.
+        const inheritedPackagingUnitCost = def.suppliedPackagingUnitCost;
+        const packagingUnitCost =
+          inheritedPackagingUnitCost > 0
+            ? inheritedPackagingUnitCost
+            : (packagingUnitCosts.get(def.id) ?? 0);
+        let unitRate =
+          def.suppliedUnitRate > 0
+            ? def.suppliedUnitRate
+            : this.presentationUnitRate(def.presentation);
         if (unitRate <= 0) {
           unitRate = this.round(
             inputCostPerKg * def.presentationKg + packagingUnitCost,
@@ -4432,6 +4609,12 @@ export class ErpDatabase {
           packagingCost: this.round(units * packagingUnitCost, 2),
         };
       });
+    // El costo de empaque del lote coincide con la valoración por presentación
+    // (snapshot de la estructura), no con el maestro vigente si cambió.
+    packagingCost = this.round(
+      presentationCosts.reduce((sum, line) => sum + line.packagingCost, 0),
+      2
+    );
     const cuneteUnitRate =
       presentationCosts.find((line) => line.presentation === 'pote_20kg')
         ?.unitRate ?? this.presentationUnitRate('pote_20kg');
@@ -4455,6 +4638,10 @@ export class ErpDatabase {
       2
     );
     const totalCost = this.round(materialsCost + packagingCost, 2);
+    const usedStructureSnapshot = presentationDefs.some(
+      (def) =>
+        def.suppliedUnitRate > 0 || def.suppliedPackagingUnitCost > 0
+    );
     const costs: ProductionSheetCosts = {
       materialsCost,
       packagingCost,
@@ -4462,8 +4649,9 @@ export class ErpDatabase {
       cuneteValue,
       cajaValue,
       productionValue,
-      valuationRule:
-        'Valoración a costo unitario vigente del producto terminado al momento de guardar; los insumos y empaques se costean a su costo promedio vigente.',
+      valuationRule: usedStructureSnapshot
+        ? 'Valoración con los costos guardados en la estructura del lote (tarifa del producto terminado y empaque completo: envase + tapa + etiqueta); los insumos se costean a su costo promedio vigente.'
+        : 'Valoración a costo unitario vigente del producto terminado al momento de guardar; los insumos y empaques se costean a su costo promedio vigente.',
       presentations: presentationCosts,
     };
 

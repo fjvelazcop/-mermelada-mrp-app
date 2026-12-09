@@ -137,6 +137,23 @@ describe('costingValuesFromLotStructure', () => {
     expect(guava.presentation).toBe(29.62);
   });
 
+  it('prioriza el kg/cesta guardado sobre la división guayaba ÷ cestas', () => {
+    const withSavedWeight = {
+      ...structure,
+      marmitas: structure.marmitas.map((row, index) => ({
+        ...row,
+        basketsBase: index === 0 ? 61 : 0,
+      })),
+      packaging: {...structure.packaging, kgPerBasket: 28.62},
+    } as ProductionLotStructure;
+
+    const values = costingValuesFromLotStructure(withSavedWeight, current, {'rm-1': 14});
+    const guava = values.rawMaterials.find((item) => item.id === 'rm-1')!;
+
+    expect(guava.capturedBaskets).toBe(61);
+    expect(guava.presentation).toBe(28.62);
+  });
+
   it('conserva el peso de cesta actual cuando la estructura no capturó kg/cesta', () => {
     const withoutKgPerBasket = {
       ...structure,
@@ -145,5 +162,73 @@ describe('costingValuesFromLotStructure', () => {
     const values = costingValuesFromLotStructure(withoutKgPerBasket, current, {'rm-1': 14});
 
     expect(values.rawMaterials[0].presentation).toBe(28.29);
+  });
+
+  it('reparte el empaque proporcionalmente para conservar envase y etiqueta reales', () => {
+    const galon = [
+      {id: 'gal-1', presentation: 'Envase Galón 5kg', unitCost: 1.45},
+      {id: 'gal-2', presentation: 'Etiqueta Galón 5kg', unitCost: 0.18},
+    ];
+    const galonStructure = {
+      ...structure,
+      packaging: {
+        ...structure.packaging,
+        presentations: [
+          {
+            id: 'pt-gal',
+            label: 'Galón 5 kg',
+            presentation: 'galon_5kg',
+            presentationKg: 5,
+            units: 85,
+            packagingUnitCost: 1.63,
+          },
+        ],
+      },
+    } as ProductionLotStructure;
+
+    const values = costingValuesFromLotStructure(
+      galonStructure,
+      {...current, packagingGalon: galon},
+      null
+    );
+
+    expect(values.packagingGalon.map((item) => item.unitCost)).toEqual([1.45, 0.18]);
+    expect(
+      values.packagingGalon.reduce((sum, item) => sum + item.unitCost, 0)
+    ).toBeCloseTo(1.63, 2);
+  });
+
+  it('reparte el cuñete 20kg entre envase y etiqueta sin perder la suma', () => {
+    const cunete = [
+      {id: 'pkg-1', presentation: 'Potes 20kg', unitCost: 5.28},
+      {
+        id: 'pkg-2',
+        presentation: 'Etiquetas',
+        quantity: 500,
+        totalAmount: 140,
+        unitCost: 0.28,
+      },
+    ];
+    const cuneteStructure = {
+      ...structure,
+      packaging: {
+        ...structure.packaging,
+        presentations: [
+          {
+            ...structure.packaging.presentations![0],
+            packagingUnitCost: 5.56,
+          },
+        ],
+      },
+    } as ProductionLotStructure;
+
+    const values = costingValuesFromLotStructure(
+      cuneteStructure,
+      {...current, packaging20k: cunete},
+      null
+    );
+
+    expect(values.packaging20k.map((item) => item.unitCost)).toEqual([5.28, 0.28]);
+    expect(values.packaging20k[1].totalAmount).toBe(140);
   });
 });

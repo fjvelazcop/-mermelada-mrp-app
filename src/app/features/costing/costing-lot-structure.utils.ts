@@ -78,11 +78,61 @@ function packagingUnitCostFor(
   return line ? positive(line.packagingUnitCost) : 0;
 }
 
-function applyFirstUnitCost(items: PackagingCostItem[], cost: number): PackagingCostItem[] {
-  if (positive(cost) <= 0 || items.length === 0) return items;
-  return items.map((item, index) =>
-    index === 0 ? {...item, unitCost: roundSheetValue(cost)} : item
-  );
+/**
+ * Peso relativo de cada componente del empaque. Se toma el costo unitario
+ * vigente; si la fila solo trae cantidad/monto de compra, se deriva de ahí.
+ */
+function packagingItemWeight(item: PackagingCostItem): number {
+  const unitCost = positive(item.unitCost);
+  if (unitCost > 0) return unitCost;
+  const quantity = positive(item.quantity);
+  const totalAmount = positive(item.totalAmount);
+  return quantity > 0 && totalAmount > 0 ? totalAmount / quantity : 0;
+}
+
+function withUnitCost(item: PackagingCostItem, unitCost: number): PackagingCostItem {
+  const quantity = positive(item.quantity);
+  return {
+    ...item,
+    unitCost,
+    totalAmount:
+      quantity > 0 ? roundSheetValue(unitCost * quantity) : item.totalAmount,
+  };
+}
+
+/**
+ * Reparte el costo estructural del empaque entre los componentes del grupo
+ * (envase, tapa, etiqueta) de forma proporcional a su costo vigente, para que
+ * el desglose siga siendo real y la suma coincida exactamente con la estructura.
+ * Si ningún componente tiene costo, reparte en partes iguales.
+ */
+function distributeUnitCost(items: PackagingCostItem[], cost: number): PackagingCostItem[] {
+  const total = roundSheetValue(positive(cost));
+  if (total <= 0 || items.length === 0) return items;
+
+  const weights = items.map(packagingItemWeight);
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+  if (weightSum <= 0) {
+    const share = roundSheetValue(total / items.length);
+    return items.map((item, index) =>
+      withUnitCost(
+        item,
+        index === items.length - 1
+          ? roundSheetValue(total - share * (items.length - 1))
+          : share
+      )
+    );
+  }
+
+  let allocated = 0;
+  return items.map((item, index) => {
+    const share =
+      index === items.length - 1
+        ? roundSheetValue(total - allocated)
+        : roundSheetValue((total * weights[index]) / weightSum);
+    allocated = roundSheetValue(allocated + share);
+    return withUnitCost(item, share);
+  });
 }
 
 /** Convierte la estructura más reciente del Paso 1 en valores de Costos & Precios. */
@@ -110,11 +160,13 @@ export function costingValuesFromLotStructure(
         capturedBaskets !== undefined
           ? kgPerBasketFromTotals(cantProduction, capturedBaskets)
           : 0;
+      // El kg/cesta capturado en la estructura es la referencia vigente; la
+      // división guayaba ÷ cestas solo cubre estructuras que no lo guardaron.
       const presentation =
-        derivedPresentation > 0
-          ? derivedPresentation
-          : kgPerBasket > 0
-            ? kgPerBasket
+        kgPerBasket > 0
+          ? kgPerBasket
+          : derivedPresentation > 0
+            ? derivedPresentation
             : item.presentation;
 
       return recalculateRawMaterialCosts({
@@ -131,19 +183,19 @@ export function costingValuesFromLotStructure(
     productionKilosBase:
       positive(totals.totalKg) > 0 ? roundSheetValue(totals.totalKg) : current.productionKilosBase,
     rawMaterials,
-    packaging20k: applyFirstUnitCost(
+    packaging20k: distributeUnitCost(
       current.packaging20k,
       packagingUnitCostFor(structure, 'pote_20kg')
     ),
-    packagingCaja20k: applyFirstUnitCost(
+    packagingCaja20k: distributeUnitCost(
       current.packagingCaja20k,
       packagingUnitCostFor(structure, 'caja_20kg')
     ),
-    packagingGalon: applyFirstUnitCost(
+    packagingGalon: distributeUnitCost(
       current.packagingGalon,
       packagingUnitCostFor(structure, 'galon_5kg')
     ),
-    packagingBalde15k: applyFirstUnitCost(
+    packagingBalde15k: distributeUnitCost(
       current.packagingBalde15k,
       packagingUnitCostFor(structure, 'balde_15kg')
     ),

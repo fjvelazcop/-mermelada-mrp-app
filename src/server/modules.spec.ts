@@ -924,19 +924,58 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     expect(response.status).toBe(422);
   });
 
-  it('validates exactly six marmitas', async () => {
-    const { response } = await request(
-      '/api/production-orders/manual/sheet',
+  it('admite una cantidad variable de marmitas (cinco)', async () => {
+    const marmitas = [1, 2, 3, 4, 5].map((n) => structureRow(n));
+    const created = await request(
+      '/api/production-lot-structures',
       'POST',
-      {
-        lotNumber: 'L-TEST-SHEET-FIVE',
-        productionDate: '2026-11-03',
-        marmitas: [1, 2, 3, 4, 5].map((n) => sheetRow(n)),
-        packaging: { presentationKg: 20, cunetes: 1, cajas: 0 },
-        processImmediately: true,
-      }
+      structurePayload('L-TEST-SHEET-FIVE', { marmitas })
+    );
+    expect(created.response.status).toBe(201);
+    expect(created.body['marmitas'] as JsonBody[]).toHaveLength(5);
+
+    const order = await request('/api/production-orders/manual/sheet', 'POST', {
+      ...structurePayload('L-TEST-SHEET-FIVE', { marmitas }),
+      lotStructureId: String(created.body['id']),
+      processImmediately: false,
+    });
+    expect(order.response.status).toBe(201);
+    expect(
+      (order.body['manualSheet'] as JsonBody)['marmitas'] as JsonBody[]
+    ).toHaveLength(5);
+  });
+
+  it('rechaza una planilla sin marmitas', async () => {
+    const { response } = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('L-TEST-SHEET-EMPTY', { marmitas: [] })
     );
     expect(response.status).toBe(422);
+  });
+
+  it('rechaza más de cincuenta marmitas', async () => {
+    const { response } = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('L-TEST-SHEET-TOO-MANY', {
+        marmitas: Array.from({ length: 51 }, (_, index) =>
+          structureRow(index + 1)
+        ),
+      })
+    );
+    expect(response.status).toBe(422);
+  });
+
+  it('rechaza marmitas con numeración no consecutiva', async () => {
+    const { response } = await request(
+      '/api/production-lot-structures',
+      'POST',
+      structurePayload('L-TEST-SHEET-BAD-NUMBERING', {
+        marmitas: [1, 2, 4].map((n) => structureRow(n)),
+      })
+    );
+    expect(response.status).toBe(400);
   });
 
   it('accepts several presentations with manual units per marmita', async () => {
@@ -1175,7 +1214,9 @@ describe('manual production sheet (physical Lote 72 format)', () => {
     expect(sheet.costs.materialsCost).toBeGreaterThan(0);
     expect(sheet.costs.packagingCost).toBeGreaterThan(0);
     expect(sheet.costs.productionValue).toBeGreaterThan(0);
-    expect(sheet.costs.valuationRule).toContain('costo unitario vigente');
+    expect(sheet.costs.valuationRule).toMatch(
+      /estructura del lote|costo unitario vigente/
+    );
     expect(sheet.packaging.cuneteUnitRate).toBeGreaterThan(0);
     expect(sheet.packaging.cajaUnitRate).toBeGreaterThan(0);
 
@@ -1395,6 +1436,152 @@ describe('manual production sheet (physical Lote 72 format)', () => {
       reserved(beforeFinished, 'galon_5kg'),
       6
     );
+  });
+
+  it('congela el empaque completo en la estructura y lo hereda en la orden', async () => {
+    const raw = (await request('/api/inventory/raw-materials'))
+      .body as unknown as { id: string; costPerUnit: number }[];
+    const rate = (id: string) =>
+      raw.find((material) => material.id === id)?.costPerUnit ?? 0;
+    const expectedPackaging = Number(
+      (rate('rm-6') + rate('rm-7') + rate('rm-10')).toFixed(4)
+    );
+
+    const rows = [1, 2, 3, 4, 5, 6].map((n) =>
+      sheetRow(n, {
+        guavaKg: 1,
+        sugarKg: 1,
+        starchKg: 0,
+        chemicalG: 0,
+        acidG: 0,
+        waterGasOil: 0,
+        totalKg: 2.2,
+        obtainedUnits: 2,
+        presentationUnits: [{ presentationId: 'p250', units: 2 }],
+      })
+    );
+    const payload = structurePayload('L-TEST-SHEET-250', {
+      productionDate: '2026-11-29',
+      marmitas: rows,
+      packaging: {
+        presentationKg: 0.25,
+        kgPerBasket: 29.62,
+        cunetes: 0,
+        cajas: 0,
+        rendimiento: 88.6,
+        presentations: [
+          {
+            id: 'p250',
+            label: 'Pequeña 250 g',
+            presentation: 'pequena_250g',
+            presentationKg: 0.25,
+            units: 12,
+          },
+        ],
+      },
+    });
+
+    const created = await request('/api/production-lot-structures', 'POST', payload);
+    expect(created.response.status).toBe(201);
+    const structureLines = (created.body['packaging'] as JsonBody)[
+      'presentations'
+    ] as JsonBody[];
+    expect(structureLines[0]['packagingUnitCost']).toBeCloseTo(
+      expectedPackaging,
+      4
+    );
+    const snapshotUnitRate = Number(structureLines[0]['unitRate']);
+    const snapshotPackaging = Number(structureLines[0]['packagingUnitCost']);
+    expect(snapshotUnitRate).toBeGreaterThan(0);
+
+    const originalLabelCost = rate('rm-7');
+    const priceUpdate = await request('/api/inventory/raw-materials/rm-7', 'PUT', {
+      costPerUnit: originalLabelCost + 0.5,
+    });
+    expect(priceUpdate.response.status).toBeLessThan(400);
+    try {
+      const reloaded = await request('/api/production-lot-structures');
+      const list = (Array.isArray(reloaded.body)
+        ? reloaded.body
+        : (reloaded.body['items'] as JsonBody[] | undefined) ?? []) as JsonBody[];
+      const stored = list.find((entry) => entry['id'] === created.body['id']);
+      const storedLines = (stored?.['packaging'] as JsonBody)[
+        'presentations'
+      ] as JsonBody[];
+      expect(storedLines[0]['packagingUnitCost']).toBeCloseTo(
+        snapshotPackaging,
+        4
+      );
+
+      const order = await request('/api/production-orders/manual/sheet', 'POST', {
+        ...payload,
+        lotStructureId: String(created.body['id']),
+        processImmediately: false,
+      });
+      expect(order.response.status).toBe(201);
+      const sheet = order.body['manualSheet'] as JsonBody;
+      const costLine = ((sheet['costs'] as JsonBody)['presentations'] as JsonBody[])[0];
+      expect(costLine['packagingUnitCost']).toBeCloseTo(snapshotPackaging, 4);
+      expect(costLine['unitRate']).toBeCloseTo(snapshotUnitRate, 4);
+    } finally {
+      await request('/api/inventory/raw-materials/rm-7', 'PUT', {
+        costPerUnit: originalLabelCost,
+      });
+    }
+  });
+
+  it('consume una sola etiqueta de 20 kg compartida entre pote y caja', async () => {
+    const rows = [1, 2, 3, 4, 5, 6].map((n) =>
+      sheetRow(n, {
+        presentationUnits: [
+          { presentationId: 'pote', units: n === 1 ? 1 : 0 },
+          { presentationId: 'caja', units: n === 2 ? 1 : 0 },
+        ],
+      })
+    );
+    const payload = structurePayload('L-TEST-SHEET-SHARED-LABEL', {
+      productionDate: '2026-11-30',
+      marmitas: rows,
+      packaging: {
+        presentationKg: 20,
+        kgPerBasket: 29.62,
+        cunetes: 0,
+        cajas: 0,
+        rendimiento: 88.6,
+        presentations: [
+          {
+            id: 'pote',
+            label: 'Pote 20 kg',
+            presentation: 'pote_20kg',
+            presentationKg: 20,
+            units: 1,
+          },
+          {
+            id: 'caja',
+            label: 'Caja 20 kg',
+            presentation: 'caja_20kg',
+            presentationKg: 20,
+            units: 1,
+          },
+        ],
+      },
+    });
+
+    const order = await request('/api/production-orders/manual/sheet', 'POST', {
+      ...payload,
+      processImmediately: false,
+    });
+    expect(order.response.status).toBe(201);
+
+    const consumed = order.body['consumedMaterials'] as {
+      materialId: string;
+      quantityConsumed: number;
+    }[];
+    const labels = consumed.filter((item) => item.materialId === 'rm-19');
+    expect(labels).toHaveLength(1);
+    expect(labels[0].quantityConsumed).toBe(2);
+    expect(consumed.some((item) => item.materialId === 'rm-17')).toBe(true);
+    expect(consumed.some((item) => item.materialId === 'rm-18')).toBe(true);
   });
 });
 

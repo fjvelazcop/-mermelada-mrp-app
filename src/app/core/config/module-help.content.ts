@@ -117,7 +117,7 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
       {
         title: 'Qué puedes hacer',
         bullets: [
-          'Definir primero la estructura de un lote: lote canónico DM + año + 6 dígitos, fecha, EXP, producto/sabor, insumos, seis marmitas, kilos, unidades, presentaciones y notas.',
+          'Definir primero la estructura de un lote: lote canónico DM + año + 6 dígitos, fecha, EXP, producto/sabor, insumos, marmitas (1 a 50), kilos, unidades, presentaciones y notas.',
           'Cargar después la producción seleccionando ese mismo lote; la planilla se hereda completa sin reingresarla.',
           'Crear y ejecutar órdenes de producción con rendimiento configurable.',
           'Registrar planillas manuales sin procesar inventario cuando corresponda.',
@@ -127,9 +127,11 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
         title: 'Flujo recomendado',
         bullets: [
           'Paso 1 · Crear estructura de lote: capture la planilla completa; al guardar se abre automáticamente el Paso 2 con ese lote preseleccionado.',
-          'Paso 2 · Cargar planilla: seleccione el lote estructurado; el servidor toma esa estructura como fuente de verdad.',
+          'Paso 2 · Cargar planilla: seleccione el lote estructurado; el servidor toma esa estructura como fuente de verdad. La barra «Cantidad de marmitas» queda en el encabezado del Paso 2.',
           'El lote `DM26000098` se obtiene de `DM` + año de la fecha de producción + correlativo de 6 dígitos; puede digitar solo `98`.',
           'Paso 3 · Guardar: según su rol, la orden queda en preaprobación o procesa el descuento autorizado.',
+          'El empaque se descuenta y costea completo por presentación: envase + tapa separada (cuando aplica) + etiqueta; la presentación `otra` no descuenta empaque automático.',
+          'En el Paso 2 la valoración usa los costos guardados en la estructura (tarifa del producto terminado y empaque completo); si cambian los precios del maestro, la estructura conserva sus costos hasta editarla. Las órdenes históricas no se recalculan.',
           'Consulte el detalle de la orden para ver insumos consumidos y el lote de origen.',
         ],
       },
@@ -139,8 +141,10 @@ export const MODULE_HELP: Record<ModuleHelpKey, ModuleHelpContent> = {
           'No se puede cargar producción sin una estructura activa previa; las estructuras vinculadas se muestran deshabilitadas y deben anularse para volver a usarse.',
           'EXP y producto/sabor se heredan a la orden; si falta EXP se muestra `pendiente`, nunca una fecha inventada.',
           'Los supervisores de planta tienen permisos reducidos sobre precios.',
+          'Al crear una estructura nueva se heredan la cantidad de marmitas y el peso por cesta de la última estructura guardada.',
           'La cantidad capturada manda sobre la sugerencia por kilos; al cambiar presentación o peso se conservan kilos y unidades capturados.',
-          'El campo «Unidades» escribe solo en la marmita activa (desplegable o check M1…M6); «Usar kg en todas» aplica la sugerencia a las seis solo tras pulsarlo.',
+          'Si una marmita no tiene insumos capturados pero sí unidades envasadas, «Kilos totales» se deriva de `unidades × kg/envase` y se marca «desde envases» con su desglose auditable.',
+          'El campo «Unidades» escribe solo en la marmita activa (desplegable o check M1…MN); «Usar kg en todas» aplica la sugerencia a todas las marmitas solo tras pulsarlo.',
           'Al heredar, las marmitas con unidades en 0 se sugieren desde sus kilos; las capturas > 0 se conservan. Con varias presentaciones, «Completar M… con kg restantes» convierte los kg libres en unidades de la presentación activa.',
           'Las cestas de guayaba son informativas: se totalizan y se contrastan con los kg capturados; solo el botón `usar en guayaba kg` aplica `cestas × kg/cesta`, sin tocar unidades ni tarifas.',
           CLOSURE_13_NOTE,

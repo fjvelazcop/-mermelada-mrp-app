@@ -381,6 +381,10 @@ export interface ProductionSheetPresentationUnits {
   units: number;
 }
 
+/** Rango de marmitas aceptado por la planilla manual (Paso 1 y Paso 2). */
+export const MIN_MANUAL_SHEET_MARMITAS = 1;
+export const MAX_MANUAL_SHEET_MARMITAS = 50;
+
 /**
  * One presentation handled by the manual sheet. A sheet with a single line
  * calculates units automatically; a sheet with several lines captures them
@@ -391,7 +395,7 @@ export interface ProductionSheetPresentationLine {
   label: string;
   presentation: PresentationType;
   presentationKg: number;
-  /** Total units of this presentation across the six marmitas. */
+  /** Total units of this presentation across every marmita of the sheet. */
   units: number;
   /** Unit valuation rate in force when the order was saved (USD). */
   unitRate?: number;
@@ -403,9 +407,9 @@ export interface ProductionSheetPresentationLine {
   packagingCost?: number;
 }
 
-/** One of the six fixed marmitas on the physical plant production sheet. */
+/** One marmita row on the physical plant production sheet. */
 export interface ProductionMarmitaSheetRow {
-  number: number; // 1..6
+  number: number; // 1..N, consecutivo
   basketsBase: number; // cestas / base
   guavaKg: number;
   sugarKg: number;
@@ -483,7 +487,7 @@ export interface ProductionSheetCosts {
 /** Detail captured by the manual production sheet (physical Lote 72 format). */
 interface ProductionManualSheet {
   productionDate: string;
-  marmitas: ProductionMarmitaSheetRow[]; // exactly six rows
+  marmitas: ProductionMarmitaSheetRow[]; // one row per marmita, numeradas 1..N
   packaging: ProductionSheetPackaging;
   totals: ProductionSheetTotals;
   costs: ProductionSheetCosts;
@@ -523,7 +527,15 @@ export interface ProductionLotStructure {
   createdBy?: string;
   updatedAt?: string;
   updatedBy?: string;
+  /**
+   * Versión del snapshot de costos guardado en `packaging.presentations`.
+   * Permite migrar estructuras viejas al motor de empaque completo.
+   */
+  costVersion?: number;
 }
+
+/** Versión vigente del snapshot de costos de la estructura del lote. */
+export const PRODUCTION_LOT_STRUCTURE_COST_VERSION = 2;
 
 export interface ProductionOrder {
   id: string;

@@ -717,6 +717,50 @@
         </div>
 
         <form [formGroup]="manualSheetForm" (ngSubmit)="submitManualSheetOrder()" class="space-y-4 pt-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="sheet-marmita-count" class="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+                Cantidad de marmitas
+              </label>
+              <div class="inline-flex items-center overflow-hidden rounded-lg border border-amber-300 bg-white shadow-sm">
+                <button
+                  type="button"
+                  (click)="setSheetMarmitaCount(sheetMarmitas.length - 1)"
+                  [disabled]="sheetMarmitas.length <= minSheetMarmitas"
+                  class="px-2 py-1 text-sm font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Quitar la última marmita"
+                >−</button>
+                <input
+                  id="sheet-marmita-count"
+                  type="number"
+                  [min]="minSheetMarmitas"
+                  [max]="maxSheetMarmitas"
+                  [value]="sheetMarmitas.length"
+                  (change)="setSheetMarmitaCount($any($event.target).value, $any($event.target))"
+                  class="w-14 border-x border-amber-200 px-2 py-1 text-center font-mono text-xs font-semibold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  title="Cantidad de marmitas de la planilla"
+                />
+                <button
+                  type="button"
+                  (click)="setSheetMarmitaCount(sheetMarmitas.length + 1)"
+                  [disabled]="sheetMarmitas.length >= maxSheetMarmitas"
+                  class="px-2 py-1 text-sm font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Agregar una marmita al final"
+                >+</button>
+              </div>
+              <span class="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                M1 – M{{ sheetMarmitas.length }}
+              </span>
+            </div>
+            <p class="text-[10px] leading-snug text-amber-900/80">
+              Entre {{ minSheetMarmitas }} y {{ maxSheetMarmitas }} marmitas. Al reducir se eliminan las últimas filas;
+              las filas conservadas mantienen sus datos.
+              @if (manualSheetMode() === 'produccion') {
+                <span class="block">En el Paso 2 el cambio se guarda en la estructura al registrar la producción.</span>
+              }
+            </p>
+          </div>
+
           @if (manualSheetMode() === 'produccion') {
             <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
               <label class="block text-xs font-bold text-amber-900 mb-1">
@@ -1018,6 +1062,8 @@
                           class="w-20 rounded-md border border-stone-300 bg-white px-2 py-1 text-right font-mono text-xs focus:outline-none focus:ring-1 focus:ring-amber-500" />
                         @if (isTotalKgManual(i + 1)) {
                           <span class="mt-0.5 block text-center text-[9px] font-semibold uppercase tracking-wide text-amber-700" title="Ajustado manualmente; se recalcula si cambian los insumos o el rendimiento">manual</span>
+                        } @else if (isTotalKgFromUnits(i + 1)) {
+                          <span class="mt-0.5 block text-center text-[9px] font-semibold uppercase tracking-wide text-emerald-700" title="Sin insumos capturados: kilos totales derivados de las unidades envasadas × kg por envase">desde envases</span>
                         }
                         @if (totalKgBreakdown(i + 1); as bd) {
                           <details class="mt-1 w-20 text-left">
@@ -1035,8 +1081,13 @@
                               <div class="flex justify-between">
                                 <span>× Rendimiento {{ bd.yieldPercent | number:'1.1-2' }}%</span><span class="font-mono">{{ bd.estimatedKg | number:'1.2-2' }} kg</span>
                               </div>
+                              @if (bd.isFromUnits) {
+                                <div class="text-emerald-700">
+                                  Desde envases: {{ totalKgUnitsTrace(i + 1) }}
+                                </div>
+                              }
                               <div class="flex justify-between">
-                                <span>{{ bd.isManual ? 'Capturado por el operario' : 'Kilos totales' }}</span><span class="font-mono">{{ bd.capturedKg | number:'1.2-2' }} kg</span>
+                                <span>{{ bd.isManual ? 'Capturado por el operario' : bd.isFromUnits ? 'Kilos desde envases' : 'Kilos totales' }}</span><span class="font-mono">{{ bd.capturedKg | number:'1.2-2' }} kg</span>
                               </div>
                               <div class="flex justify-between text-amber-700">
                                 <span>Merma = insumos − total</span><span class="font-mono">{{ bd.mermaKg | number:'1.2-2' }} kg</span>
@@ -1080,8 +1131,10 @@
             <span>
               <strong class="text-stone-700">Kilos totales</strong> se estima como
               <strong>insumos (guayaba, azúcar, almidón, químico g ÷ 1000 y ácido g ÷ 1000) × rendimiento</strong>;
-              el agua/gasoil es consumo de proceso y no suma masa. El desglose «¿De dónde sale?» junto a cada
-              marmita muestra la cuenta exacta y avisa cuando el peso fue capturado manualmente.
+              el agua/gasoil es consumo de proceso y no suma masa. Si no hay insumos capturados, se deriva de
+              las <strong>unidades envasadas × kg por envase</strong> (marca «desde envases») para que no quede en cero
+              ni desconectado de la matriz. El desglose «¿De dónde sale?» junto a cada marmita muestra la cuenta
+              exacta y distingue captura manual, insumos y envases.
               <strong class="text-stone-700">Cant. obtenida</strong> es la suma de las celdas capturadas en la matriz
               y manda en ambas grillas. Con una sola presentación, el valor calculado como
               <strong>Kilos totales ÷ peso por envase</strong> es solo una sugerencia: botón <strong>usar</strong> lo
@@ -1111,7 +1164,7 @@
                     type="button"
                     (click)="applyUnitsFromKilosToAll()"
                     [disabled]="hasMultiplePresentations() || sheetTotals().totalKg <= 0"
-                    title="Calcula las unidades de las seis marmitas como Kilos totales ÷ peso por envase. Reemplaza capturas anteriores solo al pulsarlo."
+                    title="Calcula las unidades de todas las marmitas como Kilos totales ÷ peso por envase. Reemplaza capturas anteriores solo al pulsarlo."
                     class="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Usar kg en todas
@@ -1137,10 +1190,10 @@
                       [value]="activeSheetMarmita()"
                       (change)="setActiveSheetMarmita(+$any($event.target).value)"
                       class="rounded-md border border-stone-300 bg-white px-2 py-1 text-xs font-semibold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                      title="El campo «Unidades» de cada presentación escribe solo en esta marmita. Cambie aquí o pulse M1…M6 en la matriz."
+                      title="El campo «Unidades» de cada presentación escribe solo en esta marmita. Cambie aquí o pulse M1…M{{ sheetMarmitas.length }} en la matriz."
                     >
-                      @for (m of [1, 2, 3, 4, 5, 6]; track m) {
-                        <option [value]="m">Marmita {{ m }}</option>
+                      @for (row of sheetMarmitas.controls; track $index; let m = $index) {
+                        <option [value]="m + 1">Marmita {{ m + 1 }}</option>
                       }
                     </select>
                   </div>
@@ -1276,7 +1329,7 @@
                   <div class="text-right text-[11px] leading-tight">
                     <span class="block font-mono font-bold text-stone-900">{{ sheetMatrix().totalUnits | number:'1.0-2' }} ud</span>
                     <span class="block text-[10px] text-stone-500">{{ sheetMatrix().assignedKg | number:'1.2-2' }} kg asignados</span>
-                    <span class="block text-[10px] font-semibold text-amber-800" title="Suma de Kilos totales de las seis marmitas">{{ sheetTotals().totalKg | number:'1.2-2' }} kg totales</span>
+                    <span class="block text-[10px] font-semibold text-amber-800" title="Suma de Kilos totales de todas las marmitas">{{ sheetTotals().totalKg | number:'1.2-2' }} kg totales</span>
                   </div>
                 </div>
                 <div class="overflow-x-auto">
@@ -1380,7 +1433,7 @@
                         <td class="px-2 py-2 text-right">
                           <span class="block font-mono">{{ sheetMatrix().totalUnits | number:'1.0-2' }} ud</span>
                           <span class="block text-[9px] font-normal text-stone-500">{{ sheetMatrix().assignedKg | number:'1.2-2' }} kg asignados</span>
-                          <span class="block text-[9px] font-semibold text-amber-800" title="Suma de Kilos totales de las seis marmitas">{{ sheetTotals().totalKg | number:'1.2-2' }} kg totales</span>
+                          <span class="block text-[9px] font-semibold text-amber-800" title="Suma de Kilos totales de todas las marmitas">{{ sheetTotals().totalKg | number:'1.2-2' }} kg totales</span>
                         </td>
                         <td class="px-2 py-2 text-center text-stone-400">—</td>
                       </tr>
@@ -1497,7 +1550,7 @@
                   <span class="font-mono font-semibold text-stone-900">${{ sc.materialsCost | number:'1.2-2' }}</span>
                 </div>
                 <div class="flex items-center justify-between">
-                  <span class="text-stone-600">Empaques (cuñetes + cajas)</span>
+                  <span class="text-stone-600">Empaques (envase + tapa + etiqueta)</span>
                   <span class="font-mono font-semibold text-stone-900">${{ sc.packagingCost | number:'1.2-2' }}</span>
                 </div>
                 <div class="flex items-center justify-between border-t border-stone-200 pt-1.5">
@@ -1514,8 +1567,9 @@
                 </div>
               </div>
               <p class="mt-3 text-[10px] leading-relaxed text-stone-500 bg-stone-50 border border-stone-200 rounded-lg p-2">
-                Valoración a costo unitario vigente del producto terminado (PT Guayaba 20 kg cuñete/caja) al momento de guardar.
-                Los insumos y empaques se costean a su costo promedio vigente.
+                Valoración a costo unitario vigente del producto terminado (PT Guayaba) al momento de guardar.
+                En el Paso 2 se usan los costos guardados en la estructura del lote; los insumos y el empaque completo
+                (envase + tapa + etiqueta) se costean a su costo promedio vigente.
               </p>
             </div>
           </div>

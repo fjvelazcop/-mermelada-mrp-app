@@ -183,6 +183,35 @@ export function withPersistedPurchaseCosts(
   });
 }
 
+/** Migra el empaque Galón 5kg del formato combinado al desglose envase + etiqueta. */
+function migrateLegacyPackagingGalon(items: PackagingCostItem[]): PackagingCostItem[] {
+  if (
+    items.length === 1 &&
+    items[0].presentation === 'Envase Galón 5kg + Etiqueta' &&
+    Math.abs((Number(items[0].unitCost) || 0) - 2.61) <= 0.005
+  ) {
+    return [
+      {id: 'gal-1', presentation: 'Envase Galón 5kg', unitCost: 1.45},
+      {id: 'gal-2', presentation: 'Etiqueta Galón 5kg', unitCost: 0.18},
+    ];
+  }
+  return items;
+}
+
+/** Alinea la etiqueta 20kg con el costo del maestro cuando conserva el preset viejo. */
+function migrateLegacyPackaging20k(items: PackagingCostItem[]): PackagingCostItem[] {
+  return items.map((item) => {
+    const legacyLabel =
+      item.id === 'pkg-2' &&
+      item.presentation === 'Etiquetas' &&
+      Math.abs((Number(item.unitCost) || 0) - 0.62) <= 0.005 &&
+      Math.abs((Number(item.totalAmount) || 0) - 247.5) <= 0.005;
+    return legacyLabel
+      ? {...item, unitCost: 0.28, totalAmount: 140}
+      : item;
+  });
+}
+
 /**
  * Valida lo justo para no restaurar un snapshot corrupto. Si cualquier
  * colección editable falta, se ignora el guardado y se mantienen los valores
@@ -223,9 +252,11 @@ export function parseCostingSnapshot(raw: string | null | undefined): CostingSna
       productionKilosBase: parsed.productionKilosBase as number,
       workDaysPerMonth: parsed.workDaysPerMonth as number,
       customMarginPercent: parsed.customMarginPercent as number,
-      packaging20k: parsed.packaging20k as PackagingCostItem[],
+      packaging20k: migrateLegacyPackaging20k(parsed.packaging20k as PackagingCostItem[]),
       packagingCaja20k: parsed.packagingCaja20k as PackagingCostItem[],
-      packagingGalon: parsed.packagingGalon as PackagingCostItem[],
+      packagingGalon: migrateLegacyPackagingGalon(
+        parsed.packagingGalon as PackagingCostItem[]
+      ),
       packagingBalde15k: parsed.packagingBalde15k as PackagingCostItem[],
       samples: parsed.samples as SampleCostItem[],
       rawMaterials,
