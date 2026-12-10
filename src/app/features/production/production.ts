@@ -1115,48 +1115,38 @@ export class ProductionComponent {
     );
   }
 
-  /** Edits the units of one presentation for the active marmita. */
-  public setSheetCellUnits(
-    marmitaNumber: number,
-    presentationIndex: number,
-    value: unknown
-  ): void {
-    if (this.isSheetStructureLocked()) return;
-    const row = this.sheetMarmitas.controls.find(
-      (control) => control.controls.number.value === marmitaNumber
+  /**
+   * Valor común de una presentación entre todas las marmitas. Devuelve `null`
+   * cuando hay cantidades distintas para que el campo superior muestre
+   * «valores distintos» sin falsear un total.
+   */
+  public sheetPresentationSharedUnits(
+    presentationIndex: number
+  ): number | null {
+    this.sheetRevision();
+    if (this.sheetMarmitas.length === 0) return 0;
+    const values = this.sheetMarmitas.controls.map((row) =>
+      this.positive(
+        row.controls.presentationUnits.at(presentationIndex)?.controls.units
+          .value
+      )
     );
-    const control = row?.controls.presentationUnits.at(presentationIndex)?.controls
-      .units;
-    if (!control) return;
-    const next = this.positive(value);
-    if (control.value === next) return;
-    // emitEvent:false evita el doble recalculo (valueChanges del FormArray ya
-    // no se dispara); la sincronización se hace una sola vez aquí.
-    control.setValue(next, {emitEvent: false});
-    control.markAsDirty();
-    this.syncPresentationUnitsChange(marmitaNumber);
+    const first = values[0];
+    return values.every((value) => Math.abs(value - first) <= 0.0001)
+      ? first
+      : null;
   }
 
   /**
-   * Acción explícita de «Presentaciones y empaques»: copia las unidades de la
-   * marmita activa a todas las marmitas para la presentación indicada.
+   * «Unidades por presentación (todas las marmitas)»: aplica la misma cantidad
+   * a cada marmita de la planilla para la presentación indicada, manteniendo
+   * sincronizadas la matriz y «Cant. obtenida / por presentación».
    */
-  public applyActiveSheetCellUnitsToAllMarmitas(
-    presentationIndex: number
+  public setSheetPresentationUnitsForAllMarmitas(
+    presentationIndex: number,
+    value: unknown
   ): void {
-    if (this.isSheetStructureLocked()) return;
-    const units = this.sheetCellUnits(
-      this.activeSheetMarmita(),
-      presentationIndex
-    );
-    if (units <= 0) {
-      this.api.showToast(
-        'Capture unidades en la marmita activa antes de aplicarlas a todas.',
-        'error'
-      );
-      return;
-    }
-    this.setSheetCellUnitsForAllMarmitas(presentationIndex, units);
+    this.setSheetCellUnitsForAllMarmitas(presentationIndex, value);
   }
 
   /**
