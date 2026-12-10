@@ -465,14 +465,19 @@ export class ProductionComponent {
     group.controls.presentation.valueChanges.subscribe((value) => {
       const option = this.presentationOptions().find((item) => item.code === value);
       if (!option) return;
-      // Cambiar la presentación sólo actualiza etiqueta y peso. Las unidades y
-      // los kilos ya capturados son fuente de verdad: se conservan aunque el
-      // nuevo peso ya no cuadre con el cálculo sugerido desde kilos.
+      // Cambiar la presentación sólo actualiza etiqueta, peso y valoración. Las
+      // unidades y los kilos ya capturados son fuente de verdad: se conservan
+      // aunque el nuevo peso ya no cuadre con el cálculo sugerido desde kilos.
       group.controls.label.setValue(option.label, { emitEvent: false });
       group.controls.presentationKg.setValue(option.kg, { emitEvent: false });
+      // El empaque/valoración depende de la presentación elegida: se descarta
+      // el snapshot anterior para recalcularlo con el catálogo vigente.
+      group.controls.unitRate.setValue(0, { emitEvent: false });
+      group.controls.packagingUnitCost.setValue(0, { emitEvent: false });
       this.syncLegacyPackaging();
-      this.syncAllTotalKgFromUnits();
-      this.sheetRevision.update((revision) => revision + 1);
+      // Recalcula kilos desde envases y alinea «Cant. obtenida» con las celdas
+      // capturadas, manteniendo los tres lados sincronizados.
+      this.syncObtainedUnitsFromCells();
     });
     group.controls.presentationKg.valueChanges.subscribe(() => {
       // Igual que el tipo de envase: el peso es una etiqueta de valoración, no
@@ -1102,6 +1107,27 @@ export class ProductionComponent {
     control.setValue(next, {emitEvent: false});
     control.markAsDirty();
     this.syncPresentationUnitsChange(marmitaNumber);
+  }
+
+  /**
+   * Acción explícita de «Presentaciones y empaques»: copia las unidades de la
+   * marmita activa a todas las marmitas para la presentación indicada.
+   */
+  public applyActiveSheetCellUnitsToAllMarmitas(
+    presentationIndex: number
+  ): void {
+    const units = this.sheetCellUnits(
+      this.activeSheetMarmita(),
+      presentationIndex
+    );
+    if (units <= 0) {
+      this.api.showToast(
+        'Capture unidades en la marmita activa antes de aplicarlas a todas.',
+        'error'
+      );
+      return;
+    }
+    this.setSheetCellUnitsForAllMarmitas(presentationIndex, units);
   }
 
   /**
