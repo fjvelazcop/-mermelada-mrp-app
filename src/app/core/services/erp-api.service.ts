@@ -2107,7 +2107,10 @@ export class ErpApiService {
       accountCode?: string;
       reference: string;
       amountUsd?: number;
+      amountBs?: number;
       exchangeRateUsed?: number;
+      /** Fecha real del cobro (YYYY-MM-DD); sin ella el servidor usa "hoy". */
+      paymentDate?: string;
     }
   ) {
     try {

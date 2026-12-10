@@ -5747,7 +5747,10 @@ export class ErpDatabase {
       accountCode?: string;
       reference: string;
       amountUsd?: number;
+      amountBs?: number;
       exchangeRateUsed?: number;
+      /** Fecha real del cobro (YYYY-MM-DD); sin ella se usa la fecha del servidor. */
+      paymentDate?: string;
     },
     actorInput?: { userId?: string; userName?: string; userRole?: string }
   ): SalesOrder {
@@ -5782,6 +5785,21 @@ export class ErpDatabase {
       );
     }
 
+    // La fecha capturada manda. Se guarda al mediodía UTC para que el día
+    // calendario se mantenga en cualquier zona horaria y el asiento contable
+    // (que usa slice(0, 10)) conserve la fecha correcta.
+    const requestedDate = String(data.paymentDate || '').slice(0, 10);
+    const requestedDateTime = new Date(`${requestedDate}T12:00:00.000Z`);
+    const collectedAt =
+      /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+      !Number.isNaN(requestedDateTime.getTime()) &&
+      requestedDateTime.toISOString().slice(0, 10) === requestedDate
+        ? requestedDateTime.toISOString()
+        : new Date().toISOString();
+    const amountBs = Number(
+      (data.amountBs && data.amountBs > 0 ? data.amountBs : amountUsd * rate).toFixed(2)
+    );
+
     const collection: SalesCollection = {
       id: `COL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       bankCode: data.bankCode,
@@ -5790,9 +5808,9 @@ export class ErpDatabase {
       accountCode: this.resolveCashAccountCode(data.accountCode, '1.01.02'),
       reference,
       amountUsd,
-      amountBs: Number((amountUsd * rate).toFixed(2)),
+      amountBs,
       exchangeRateUsed: rate,
-      collectedAt: new Date().toISOString(),
+      collectedAt,
       collectedBy: actor.userName,
     };
     order.collections = [...history, collection];
@@ -5836,6 +5854,18 @@ export class ErpDatabase {
   public createDeliveryNote(salesOrderId: string, transporter = 'Vehículo de Distribución Planta'): DeliveryNote {
     const so = this.state.salesOrders.find(s => s.id === salesOrderId);
     if (!so) throw new Error('Pedido de venta no encontrado');
+
+    // Un pedido tiene una sola nota vigente: si ya existe, se devuelve la
+    // misma (idempotente) en lugar de crear un número nuevo y descontar stock
+    // dos veces.
+    const existing = this.state.deliveryNotes.find(
+      (note) => note.salesOrderId === so.id && note.status !== 'anulada'
+    );
+    if (existing) {
+      so.hasDeliveryNote = true;
+      so.deliveryNoteNumber = existing.noteNumber;
+      return existing;
+    }
 
     const lastNoteNumber = this.state.deliveryNotes.reduce((max, note) => {
       const match = /^NE-(\d+)$/.exec(note.noteNumber);

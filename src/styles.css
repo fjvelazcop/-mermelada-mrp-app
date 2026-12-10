@@ -47,4 +47,45 @@
     border-radius: 0 !important;
     padding: 0 !important;
   }
+
+  #delivery-note-modal,
+  #delivery-note-modal * {
+    visibility: visible !important;
+  }
+
+  #delivery-note-modal {
+    position: absolute !important;
+    inset: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: white !important;
+    backdrop-filter: none !important;
+  }
+
+  #delivery-note-modal .delivery-note-card {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  #delivery-note-modal .print\:hidden {
+    display: none !important;
+  }
+
+  #delivery-note-modal .overflow-y-auto {
+    overflow: visible !important;
+  }
+
+  #delivery-note-print {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
 }

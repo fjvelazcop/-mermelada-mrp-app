@@ -976,6 +976,16 @@ describe('mutating endpoints', () => {
       await fetch(`${baseUrl}/api/sales/delivery-notes`)
     ).json()) as { id: string }[];
     expect(notes.some((n) => n.id === note.body['id'])).toBe(true);
+
+    // Reintentar la emisión devuelve la misma nota en lugar de duplicarla.
+    const duplicate = await jsonRequest(
+      `/api/sales/orders/${salesOrderId}/create-delivery-note`,
+      'POST',
+      { transporter: 'Camión de prueba' }
+    );
+    expect(duplicate.response.status).toBe(201);
+    expect(duplicate.body['id']).toBe(note.body['id']);
+    expect(duplicate.body['noteNumber']).toBe(note.body['noteNumber']);
   });
 
   it('blocks sales orders when fiscal data is incomplete', async () => {

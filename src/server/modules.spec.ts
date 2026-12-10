@@ -1663,7 +1663,9 @@ describe('sales collection with bank receiver', () => {
         paymentMethod: 'transferencia_bancaria',
         reference: 'REF-PARCIAL-001',
         amountUsd: 10,
+        amountBs: 500,
         exchangeRateUsed: 50,
+        paymentDate: '2026-11-15',
       }
     );
     expect(response.status).toBe(200);
@@ -1675,6 +1677,8 @@ describe('sales collection with bank receiver', () => {
     const entries = history.body as unknown as JsonBody[];
     expect(entries.length).toBe(1);
     expect(entries[0]['reference']).toBe('REF-PARCIAL-001');
+    // La fecha capturada manda: el cobro histórico no se guarda con "hoy".
+    expect(String(entries[0]['collectedAt'])).toMatch(/^2026-11-15T/);
   });
 
   it('rejects an amount greater than the outstanding balance', async () => {

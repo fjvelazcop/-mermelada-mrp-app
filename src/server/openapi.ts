@@ -3083,7 +3083,13 @@ const schemas: Record<string, JsonObject> = {
       },
       reference: string,
       amountUsd: number,
+      amountBs: number,
       exchangeRateUsed: number,
+      paymentDate: {
+        type: 'string',
+        description: 'Fecha real del cobro (YYYY-MM-DD). Sin ella se usa la fecha del servidor.',
+        example: '2026-11-15',
+      },
     },
   },
   SalesCollection: {

@@ -176,6 +176,12 @@
                 </button>
                 <span class="text-sm font-semibold text-stone-900">{{ order.customerName }}</span>
                 <span class="text-xs font-mono text-stone-400">RIF: {{ order.customerTaxId }}</span>
+                <span class="text-[11px] font-mono text-stone-500" title="Fecha de registro del pedido">
+                  Pedido: {{ order.orderDate }}
+                </span>
+                <span class="text-[11px] font-mono text-stone-400" title="Fecha compromiso de entrega">
+                  Entrega: {{ order.deliveryDate }}
+                </span>
                 @if (!api.isSupervisorPlanta()) {
                 <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded" title="Tasa cambiaria oficial del día en que se pactó el pedido">
                   <span>Tasa:</span>
@@ -213,7 +219,6 @@
                     <strong>{{ item.quantity | veNumber:0 }} uds</strong> {{ item.flavor }} ({{ item.presentationLabel }})
                     @if (!api.isSupervisorPlanta()) {
                       @let orderRate = order.exchangeRateUsed || api.exchangeRates()?.currentUsd || 48.35;
-                      a
                       @if (currencyMode() === 'USD') {
                         <strong class="font-mono text-stone-800">{{ item.unitPrice | veCurrency:'$':2 }}</strong>
                       } @else {
@@ -283,16 +288,17 @@
                 @if (order.status === 'listo_despacho') {
                   <button
                     (click)="generateDeliveryNote(order.id)"
-                    class="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-bold bg-stone-900 text-white rounded-lg hover:bg-stone-800 shadow-xs"
+                    [disabled]="generatingDeliveryNote() === order.id"
+                    class="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-bold bg-stone-900 text-white rounded-lg hover:bg-stone-800 shadow-xs disabled:opacity-60 disabled:cursor-wait"
                   >
                     <mat-icon class="text-xs">local_shipping</mat-icon>
-                    Emitir Nota de Entrega
+                    {{ generatingDeliveryNote() === order.id ? 'Emitiendo…' : 'Emitir Nota de Entrega' }}
                   </button>
                 }
 
                 @if (order.hasDeliveryNote) {
                   <button
-                    (click)="viewDeliveryNote(deliveryNotes()[0])"
+                    (click)="viewOrderDeliveryNote(order)"
                     class="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-lg"
                   >
                     <mat-icon class="text-xs">description</mat-icon>
@@ -428,6 +434,14 @@
                     Email
                   </button>
                   <button
+                    (click)="printDeliveryNoteRecord(note)"
+                    class="inline-flex items-center gap-1 text-xs font-semibold text-stone-800 hover:text-white bg-stone-100 hover:bg-stone-700 border border-stone-200 px-2 py-1 rounded transition-colors"
+                    title="Abrir la nota e imprimirla"
+                  >
+                    <mat-icon class="text-xs">print</mat-icon>
+                    Imprimir
+                  </button>
+                  <button
                     (click)="viewDeliveryNote(note)"
                     class="inline-flex items-center gap-1 text-xs font-medium text-stone-700 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 px-2.5 py-1 rounded transition-colors"
                   >
@@ -490,8 +504,8 @@
 
   <!-- MODAL: NOTA DE ENTREGA FORMAL (LISTA PARA IMPRIMIR) -->
   @if (isDeliveryNoteModalOpen() && selectedDeliveryNote() && !api.isSupervisorPlanta()) {
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs">
-      <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-stone-300 flex flex-col max-h-[92vh] overflow-hidden">
+    <div id="delivery-note-modal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs">
+      <div class="delivery-note-card bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-stone-300 flex flex-col max-h-[92vh] overflow-hidden">
         <!-- Delivery Note Actions Top Bar (hidden on print) -->
         <div class="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-3 border-b border-stone-200 shrink-0 print:hidden">
           <div class="flex items-center gap-2 min-w-0">
@@ -530,8 +544,8 @@
         </div>
 
         <!-- PRINTABLE DOCUMENT -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6">
-        <div class="bg-white p-4 sm:p-6 border border-stone-300 rounded-lg text-stone-900 space-y-4 sm:space-y-6">
+        <div class="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 print:overflow-visible print:p-0">
+        <div id="delivery-note-print" class="bg-white p-4 sm:p-6 border border-stone-300 rounded-lg text-stone-900 space-y-4 sm:space-y-6">
           <!-- Document Header -->
           <div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3 border-b border-stone-300 pb-4 sm:pb-5">
             <div>
@@ -791,7 +805,7 @@
                 <span>Método: <span class="font-semibold">{{ selectedOrderDetail()?.collection?.paymentMethod }}</span></span>
                 <span>Referencia: <span class="font-mono">{{ selectedOrderDetail()?.collection?.reference }}</span></span>
                 <span>Monto: <span class="font-mono font-bold">{{ selectedOrderDetail()?.collection?.amountUsd | veCurrency:'$':2 }}</span></span>
-                <span class="sm:col-span-2 text-stone-500">Registrado: {{ selectedOrderDetail()?.collection?.collectedAt }} · {{ selectedOrderDetail()?.collection?.collectedBy }}</span>
+                <span class="sm:col-span-2 text-stone-500">Registrado: {{ selectedOrderDetail()?.collection?.collectedAt | date:'dd-MM-yyyy' }} · {{ selectedOrderDetail()?.collection?.collectedBy }}</span>
               </div>
             </div>
           }
@@ -921,7 +935,11 @@
                     <option value="tarjeta">Tarjeta</option>
                   </select>
                 </div>
-                <div class="sm:col-span-2">
+                <div>
+                  <label class="block text-xs font-medium text-stone-700 mb-1">Fecha del Pedido</label>
+                  <input type="date" formControlName="orderDate" class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm text-stone-900 font-mono" />
+                </div>
+                <div>
                   <label class="block text-xs font-medium text-stone-700 mb-1">Fecha Compromiso de Entrega</label>
                   <input type="date" formControlName="deliveryDate" class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm text-stone-900 font-mono" />
                 </div>
@@ -1352,34 +1370,91 @@
         </div>
 
         <form [formGroup]="collectForm" (ngSubmit)="submitCollection()" class="space-y-4 pt-4">
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Monto recibido (USD) *</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                [max]="collectingBalance()"
-                formControlName="amountUsd"
-                class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900"
-              />
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-semibold text-stone-700">Monto recibido *</label>
+              <div class="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+                <button
+                  type="button"
+                  (click)="setCollectCurrency('USD')"
+                  class="px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors"
+                  [class.bg-white]="collectCurrency() === 'USD'"
+                  [class.text-stone-900]="collectCurrency() === 'USD'"
+                  [class.shadow-xs]="collectCurrency() === 'USD'"
+                  [class.text-stone-500]="collectCurrency() !== 'USD'"
+                >USD</button>
+                <button
+                  type="button"
+                  (click)="setCollectCurrency('Bs')"
+                  class="px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors"
+                  [class.bg-white]="collectCurrency() === 'Bs'"
+                  [class.text-stone-900]="collectCurrency() === 'Bs'"
+                  [class.shadow-xs]="collectCurrency() === 'Bs'"
+                  [class.text-stone-500]="collectCurrency() !== 'Bs'"
+                >Bs.</button>
+              </div>
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Tasa aplicada (Bs./USD) *</label>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                formControlName="exchangeRateUsed"
-                class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900"
-              />
+            <div class="grid grid-cols-2 gap-3">
+              @if (collectCurrency() === 'USD') {
+                <div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    [max]="collectingBalance()"
+                    formControlName="amountUsd"
+                    placeholder="0,00"
+                    class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900"
+                  />
+                  <span class="text-[10px] text-stone-400">Dólares (USD)</span>
+                </div>
+              } @else {
+                <div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    [max]="collectingBalance() * (collectForm.controls.exchangeRateUsed.value || 48.35)"
+                    formControlName="amountBs"
+                    (input)="onCollectBsAmountInput($event)"
+                    placeholder="0,00"
+                    class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900"
+                  />
+                  <span class="text-[10px] text-stone-400">Bolívares (Bs.)</span>
+                </div>
+              }
+              <div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  formControlName="exchangeRateUsed"
+                  (input)="onCollectRateInput($event)"
+                  class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900"
+                />
+                <span class="text-[10px] text-stone-400">Tasa aplicada (Bs./USD) *</span>
+              </div>
             </div>
           </div>
 
           @let cAmount = collectForm.controls.amountUsd.value || 0;
           @let cRate = collectForm.controls.exchangeRateUsed.value || 48.35;
           <div class="text-xs text-stone-500 bg-stone-50 border border-stone-200 rounded-lg px-3 py-2">
-            Equivalente: <strong class="font-mono text-stone-800">{{ (cAmount * cRate) | veCurrency:'Bs.':2 }}</strong>
+            @if (collectCurrency() === 'USD') {
+              Equivalente: <strong class="font-mono text-stone-800">{{ (cAmount * cRate) | veCurrency:'Bs.':2 }}</strong>
+            } @else {
+              Equivalente: <strong class="font-mono text-stone-800">{{ cAmount | veCurrency:'$':2 }}</strong>
+            }
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">Fecha del pago *</label>
+            <input
+              type="date"
+              formControlName="paymentDate"
+              class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm font-mono text-stone-900"
+            />
+            <span class="text-[10px] text-stone-400">Se usa para el cobro y el asiento contable.</span>
           </div>
 
           <div>
@@ -1514,7 +1589,7 @@
               <div class="border border-stone-200 rounded-xl p-3">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-bold font-mono text-stone-900">{{ entry.amountUsd | veCurrency:'$':2 }}</span>
-                  <span class="text-[10px] font-mono text-stone-500">{{ entry.collectedAt | date:'dd-MM-yyyy HH:mm' }}</span>
+                  <span class="text-[10px] font-mono text-stone-500">{{ entry.collectedAt | date:'dd-MM-yyyy' }}</span>
                 </div>
                 <div class="mt-1 text-[11px] text-stone-600 space-y-0.5">
                   <p>Banco: <span class="font-semibold">{{ entry.bankName }} ({{ entry.bankCode }})</span></p>

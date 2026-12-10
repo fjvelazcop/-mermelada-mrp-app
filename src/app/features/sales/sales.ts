@@ -14,6 +14,12 @@ import {FiscalInvoicesComponent} from '../fiscal-invoices/fiscal-invoices';
 import {AccountsReceivableComponent} from '../accounts-receivable/accounts-receivable';
 import {outstandingForOrder} from './sales-collections';
 
+/** Fecha local en formato YYYY-MM-DD para los inputs type="date". */
+function toDateInputValue(date: Date): string {
+  const offsetMs = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 10);
+}
+
 export interface PriceTierOption {
   tier: PriceTierType;
   label: string;
@@ -68,6 +74,10 @@ export class SalesComponent {
   public isDeliveryNoteModalOpen = signal<boolean>(false);
   public exportCurrencyMode = signal<'USD' | 'Bs'>('USD');
   public isCollectModalOpen = signal<boolean>(false);
+  /** Pedido cuya nota de entrega se está emitiendo (evita doble clic). */
+  public generatingDeliveryNote = signal<string | null>(null);
+  /** Moneda de captura del modal de cobro: el USD sigue siendo el valor canónico. */
+  public collectCurrency = signal<'USD' | 'Bs'>('USD');
   public collectingOrder = signal<SalesOrder | null>(null);
   public collectingBankQuery = signal<string>('');
   /** Saldo pendiente del pedido en cobro; precarga el modal de abonos. */
@@ -129,7 +139,11 @@ export class SalesComponent {
     creditDays: new FormControl<number>(0, {nonNullable: true, validators: [Validators.min(0), Validators.max(365)]}),
     paymentMethod: new FormControl<FiscalPaymentMethod>('transferencia_bancaria', {nonNullable: true}),
     exchangeRateUsed: new FormControl<number>(defaultDocumentRate(this.api.exchangeRates()), {nonNullable: true, validators: [Validators.required, Validators.min(1)]}),
-    deliveryDate: new FormControl<string>(new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10), {nonNullable: true}),
+    orderDate: new FormControl<string>(toDateInputValue(new Date()), {
+      nonNullable: true,
+      validators: [Validators.required, Validators.pattern(/^\d{4}-\d{2}-\d{2}$/)],
+    }),
+    deliveryDate: new FormControl<string>(toDateInputValue(new Date(Date.now() + 86400000 * 3)), {nonNullable: true}),
     notes: new FormControl<string>('', {nonNullable: true}),
   });
 
@@ -183,9 +197,15 @@ export class SalesComponent {
       nonNullable: true,
       validators: [Validators.required, Validators.min(0.01)],
     }),
+    /** Monto capturado cuando el modal opera en bolívares; se sincroniza con amountUsd. */
+    amountBs: new FormControl<number>(0, {nonNullable: true}),
     exchangeRateUsed: new FormControl<number>(defaultDocumentRate(this.api.exchangeRates()), {
       nonNullable: true,
       validators: [Validators.required, Validators.min(1)],
+    }),
+    paymentDate: new FormControl<string>(toDateInputValue(new Date()), {
+      nonNullable: true,
+      validators: [Validators.required, Validators.pattern(/^\d{4}-\d{2}-\d{2}$/)],
     }),
   });
 
@@ -341,6 +361,8 @@ export class SalesComponent {
       saleCondition: initialSaleCondition,
       creditDays: initialCreditDays,
       paymentMethod: initialSaleCondition === 'credito' ? 'credito' : 'transferencia_bancaria',
+      orderDate: toDateInputValue(new Date()),
+      deliveryDate: toDateInputValue(new Date(Date.now() + 86400000 * 3)),
       notes: '',
     });
     this.isNewOrderModalOpen.set(true);
@@ -570,7 +592,7 @@ export class SalesComponent {
       saleCondition: v.saleCondition,
       creditDays: v.saleCondition === 'credito' ? Number(v.creditDays) || 30 : 0,
       paymentMethod: v.paymentMethod,
-      orderDate: new Date().toISOString().slice(0, 10),
+      orderDate: v.orderDate || toDateInputValue(new Date()),
       deliveryDate: v.deliveryDate,
       status: allAvailable ? 'listo_despacho' : 'pendiente',
       exchangeRateUsed: rate,
@@ -681,13 +703,16 @@ export class SalesComponent {
     }
     this.collectingOrder.set(order);
     this.collectingBalance.set(balance);
+    this.collectCurrency.set('USD');
     this.collectForm.reset({
       bankCode: '',
       accountCode: '1.01.02',
       paymentMethod: 'transferencia_bancaria',
       reference: '',
       amountUsd: balance,
+      amountBs: Number((balance * rate).toFixed(2)),
       exchangeRateUsed: rate,
+      paymentDate: toDateInputValue(new Date()),
     });
     this.collectingBankQuery.set('');
     this.isCollectModalOpen.set(true);
@@ -698,6 +723,48 @@ export class SalesComponent {
     this.collectingOrder.set(null);
     this.collectingBankQuery.set('');
     this.collectingBalance.set(0);
+    this.collectCurrency.set('USD');
+  }
+
+  /** Cambia la moneda de captura manteniendo el equivalente con la tasa actual. */
+  public setCollectCurrency(currency: 'USD' | 'Bs'): void {
+    this.collectCurrency.set(currency);
+    if (currency === 'Bs') {
+      const rate =
+        Number(this.collectForm.controls.exchangeRateUsed.value) ||
+        defaultDocumentRate(this.api.exchangeRates());
+      this.collectForm.controls.amountBs.setValue(
+        Number((this.collectForm.controls.amountUsd.value * rate).toFixed(2)),
+        {emitEvent: false}
+      );
+    }
+  }
+
+  /** Captura en Bs.: recalcula el monto USD canónico con la tasa aplicada. */
+  public onCollectBsAmountInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const amountBs = parseFloat(input.value) || 0;
+    this.collectForm.controls.amountBs.setValue(amountBs, {emitEvent: false});
+    const rate =
+      Number(this.collectForm.controls.exchangeRateUsed.value) ||
+      defaultDocumentRate(this.api.exchangeRates());
+    this.collectForm.controls.amountUsd.setValue(
+      Number((amountBs / rate).toFixed(2)),
+      {emitEvent: false}
+    );
+  }
+
+  /** Al cambiar la tasa en modo Bs. se conserva el monto en bolívares capturado. */
+  public onCollectRateInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const rate = parseFloat(input.value) || defaultDocumentRate(this.api.exchangeRates());
+    this.collectForm.controls.exchangeRateUsed.setValue(rate, {emitEvent: false});
+    if (this.collectCurrency() === 'Bs') {
+      this.collectForm.controls.amountUsd.setValue(
+        Number((this.collectForm.controls.amountBs.value / rate).toFixed(2)),
+        {emitEvent: false}
+      );
+    }
   }
 
   public onCollectBankChange(value: string) {
@@ -715,7 +782,18 @@ export class SalesComponent {
     }
     const v = this.collectForm.getRawValue();
     const outstanding = this.orderOutstanding(order);
-    if (Number(v.amountUsd) > outstanding.balanceUsd + 0.01) {
+    const rate = Number(v.exchangeRateUsed) || defaultDocumentRate(this.api.exchangeRates());
+    const amountBs = this.collectCurrency() === 'Bs'
+      ? Number(Number(v.amountBs).toFixed(2))
+      : Number((Number(v.amountUsd) * rate).toFixed(2));
+    const amountUsd = this.collectCurrency() === 'Bs'
+      ? Number((amountBs / rate).toFixed(2))
+      : Number(v.amountUsd);
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+      this.api.showToast('Ingresa un monto de cobro mayor a cero.', 'error');
+      return;
+    }
+    if (amountUsd > outstanding.balanceUsd + 0.01) {
       this.api.showToast(
         `El monto supera el saldo pendiente ($${formatVeNumber(outstanding.balanceUsd, 2)}).`,
         'error'
@@ -741,8 +819,10 @@ export class SalesComponent {
       accountCode: v.accountCode || undefined,
       paymentMethod: v.paymentMethod,
       reference: v.reference,
-      amountUsd: Number(v.amountUsd),
-      exchangeRateUsed: Number(v.exchangeRateUsed),
+      amountUsd,
+      amountBs,
+      exchangeRateUsed: rate,
+      paymentDate: v.paymentDate,
     });
     this.closeCollectModal();
   }
@@ -790,7 +870,31 @@ export class SalesComponent {
   }
 
   public async generateDeliveryNote(salesOrderId: string) {
-    const note = await this.api.generateDeliveryNote(salesOrderId);
+    if (this.generatingDeliveryNote()) return;
+    this.generatingDeliveryNote.set(salesOrderId);
+    try {
+      const note = await this.api.generateDeliveryNote(salesOrderId);
+      this.viewDeliveryNote(note);
+    } finally {
+      this.generatingDeliveryNote.set(null);
+    }
+  }
+
+  /** Nota vigente del pedido (nunca la primera nota global de la lista). */
+  public deliveryNoteForOrder(order: SalesOrder): DeliveryNote | null {
+    return (
+      this.deliveryNotes().find((note) => note.salesOrderId === order.id) ??
+      this.deliveryNotes().find((note) => note.noteNumber === order.deliveryNoteNumber) ??
+      null
+    );
+  }
+
+  public viewOrderDeliveryNote(order: SalesOrder): void {
+    const note = this.deliveryNoteForOrder(order);
+    if (!note) {
+      this.api.showToast('No se encontró la nota de entrega emitida para este pedido.', 'error');
+      return;
+    }
     this.viewDeliveryNote(note);
   }
 
@@ -805,7 +909,14 @@ export class SalesComponent {
   }
 
   public printDeliveryNote() {
+    if (!this.selectedDeliveryNote()) return;
     window.print();
+  }
+
+  /** Abre la nota registrada y lanza la impresión cuando Angular ya la renderizó. */
+  public printDeliveryNoteRecord(note: DeliveryNote): void {
+    this.viewDeliveryNote(note);
+    setTimeout(() => window.print(), 80);
   }
 
   public async exportCurrentDeliveryNotePdf() {

@@ -579,7 +579,15 @@ export const salesCollectionSchema = z
     accountCode: transactionAccountCode.optional(),
     reference: z.string().trim().min(1).max(200),
     amountUsd: positive.optional(),
+    amountBs: positive.optional(),
     exchangeRateUsed: positive.optional(),
+    // Fecha real del cobro (YYYY-MM-DD). Opcional por compatibilidad: sin ella
+    // se conserva la fecha del servidor.
+    paymentDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (

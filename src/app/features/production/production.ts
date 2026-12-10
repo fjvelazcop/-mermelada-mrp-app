@@ -33,6 +33,10 @@ import {
 } from '../../core/utils/lot-number.utils';
 import {VeCurrencyPipe, formatVeNumber} from '../../core/pipes/ve-currency.pipe';
 import {
+  COSTING_STORAGE_KEY,
+  parseCostingSnapshot,
+} from '../costing/costing-storage.utils';
+import {
   DEFAULT_BASKET_KG_TOLERANCE,
   basketsFromKg,
   kgFromBaskets,
@@ -189,7 +193,7 @@ export class ProductionComponent {
     commitmentReference: new FormControl<string>('', { nonNullable: true }),
     ingredientMaterialIds: new FormGroup({
       starchKg: new FormControl<string>('', { nonNullable: true }),
-      chemicalG: new FormControl<string>('', { nonNullable: true }),
+      chemicalG: new FormControl<string>('rm-5', { nonNullable: true }), // Benzoato por defecto
       acidG: new FormControl<string>('', { nonNullable: true }),
     }),
     operatorNotes: new FormControl<string>('', { nonNullable: true }),
@@ -672,6 +676,55 @@ export class ProductionComponent {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }
 
+  /**
+   * Peso por cesta de guayaba guardado en Costos & Precios
+   * (Materia Prima 20kg → Detalle de Insumos & Fórmulas, insumo rm-1).
+   * Es la fuente prioritaria para planillas nuevas; las estructuras ya
+   * guardadas conservan su propio valor para no recalcular lotes históricos.
+   */
+  private getKgPerBasketFromCosting(): number {
+    try {
+      if (typeof localStorage === 'undefined') return 0;
+      const snapshot = parseCostingSnapshot(localStorage.getItem(COSTING_STORAGE_KEY));
+      const guava = snapshot?.rawMaterials?.find((item) => item.id === 'rm-1');
+      return this.positive(guava?.presentation);
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Insumo químico predeterminado para planillas nuevas (Benzoato de sodio). */
+  private defaultChemicalMaterialId(): string {
+    const material = this.api
+      .rawMaterials()
+      .find(
+        (item) =>
+          item.id === 'rm-5' ||
+          item.code === 'MP-QUI-03' ||
+          /benzoato/i.test(item.name)
+      );
+    return material?.id || 'rm-5';
+  }
+
+  /**
+   * Suma meses a una fecha ISO (YYYY-MM-DD) sin desfase de zona horaria.
+   * Devuelve '' si la fecha no tiene el formato esperado.
+   */
+  private addMonthsToIsoDate(iso: string, months: number): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+    if (!match) return '';
+    const result = new Date(
+      Number(match[1]),
+      Number(match[2]) - 1 + months,
+      Number(match[3])
+    );
+    if (Number.isNaN(result.getTime())) return '';
+    const year = result.getFullYear();
+    const month = String(result.getMonth() + 1).padStart(2, '0');
+    const day = String(result.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
   private materialRate(ids: string[], patterns: RegExp[]): number {
     const material = this.api
       .rawMaterials()
@@ -1009,6 +1062,7 @@ export class ProductionComponent {
   public sheetPresentationUnitsByMarmita(
     presentationIndex: number
   ): { number: number; units: number }[] {
+    this.sheetRevision();
     return this.sheetMarmitas.controls.map((row) => ({
       number: row.controls.number.value,
       units: this.sheetCellUnits(
@@ -1020,6 +1074,7 @@ export class ProductionComponent {
 
   /** Units of one presentation for a marmita, used by the editable summary. */
   public sheetCellUnits(marmitaNumber: number, presentationIndex: number): number {
+    this.sheetRevision();
     const row = this.sheetMarmitas.controls.find(
       (control) => control.controls.number.value === marmitaNumber
     );
@@ -1040,14 +1095,58 @@ export class ProductionComponent {
     const control = row?.controls.presentationUnits.at(presentationIndex)?.controls
       .units;
     if (!control) return;
-    control.setValue(this.positive(value));
+    const next = this.positive(value);
+    if (control.value === next) return;
+    // emitEvent:false evita el doble recalculo (valueChanges del FormArray ya
+    // no se dispara); la sincronización se hace una sola vez aquí.
+    control.setValue(next, {emitEvent: false});
     control.markAsDirty();
+    this.syncPresentationUnitsChange(marmitaNumber);
+  }
+
+  /**
+   * Aplica las unidades capturadas en "Presentaciones y empaques" a todas las
+   * marmitas de la planilla para la presentación indicada (misma captura por
+   * marmita), manteniendo sincronizadas matriz y "Cant. obtenida".
+   */
+  public setSheetCellUnitsForAllMarmitas(
+    presentationIndex: number,
+    value: unknown
+  ): void {
+    const next = this.positive(value);
+    for (const row of this.sheetMarmitas.controls) {
+      const control = row.controls.presentationUnits.at(presentationIndex)?.controls.units;
+      if (!control) continue;
+      if (control.value !== next) {
+        control.setValue(next, {emitEvent: false});
+        control.markAsDirty();
+      }
+      this.syncPresentationUnitsChange(row.controls.number.value);
+    }
+  }
+
+  /**
+   * Ruta única de sincronización cuando cambia cualquier celda de unidades
+   * (bloque superior, matriz o columna Cant. obtenida). Evita recalcular dos
+   * veces y mantiene matriz, totales y kilos derivados alineados.
+   */
+  private syncPresentationUnitsChange(marmitaNumber: number): void {
     this.clearSuggestedUnits(marmitaNumber);
     this.manualUnitsOverrides.add(marmitaNumber);
-    // La celda capturada manda: sincroniza el total de la marmita sin volver a
-    // derivar las unidades desde los kilos (eso sería sobrescribir al operario).
-    this.recalculateObtainedUnits(marmitaNumber, false);
-    // Si no hay insumos, los kilos totales acompañan a las unidades capturadas.
+    if (this.hasMultiplePresentations()) {
+      this.recalculateObtainedUnits(marmitaNumber, false);
+    } else {
+      // Con una sola presentación la celda y "Cant. obtenida" son el mismo dato.
+      const row = this.sheetRowFor(marmitaNumber);
+      const units = this.positive(
+        row?.controls.presentationUnits.at(0)?.controls.units.value
+      );
+      if (row && row.controls.obtainedUnits.value !== units) {
+        row.controls.obtainedUnits.setValue(units, {emitEvent: false});
+      }
+    }
+    this.syncLegacyPackaging();
+    // Sin insumos, "Kilos totales" se deriva de las unidades recién capturadas.
     this.syncTotalKgFromUnits(marmitaNumber);
     this.sheetRevision.update((value) => value + 1);
   }
@@ -1537,7 +1636,16 @@ export class ProductionComponent {
       this.sheetRevision.update((value) => value + 1);
     }
     // A new kilos capture only suggests units; a manual packing capture wins.
-    this.recalculateObtainedUnits(number, false);
+    // Si la marmita ya tiene captura manual o celdas alimentadas, no sobrescribir sus unidades.
+    const hasManualUnits =
+      this.manualUnitsOverrides.has(number) ||
+      hasCapturedPresentationUnits(
+        this.positive(row.controls.obtainedUnits.value),
+        row.controls.presentationUnits.getRawValue()
+      );
+    if (!hasManualUnits) {
+      this.recalculateObtainedUnits(number, false);
+    }
   }
 
   private recalculateAllTotalKg(): void {
@@ -1696,7 +1804,15 @@ export class ProductionComponent {
       // emitEvent: false. A manual weight suggests units but never overwrites
       // a manual packing capture.
       this.manualTotalKgOverrides.add(group.controls.number.value);
-      this.recalculateObtainedUnits(group.controls.number.value, false);
+      const hasManualUnits =
+        this.manualUnitsOverrides.has(group.controls.number.value) ||
+        hasCapturedPresentationUnits(
+          this.positive(group.controls.obtainedUnits.value),
+          group.controls.presentationUnits.getRawValue()
+        );
+      if (!hasManualUnits) {
+        this.recalculateObtainedUnits(group.controls.number.value, false);
+      }
     });
     group.controls.obtainedUnits.valueChanges.subscribe(() => {
       // This only fires for user edits: automatic writes use emitEvent: false.
@@ -1718,26 +1834,8 @@ export class ProductionComponent {
       this.syncTotalKgFromUnits(group.controls.number.value);
     });
     group.controls.presentationUnits.valueChanges.subscribe(() => {
-      // Manual distribution across presentations: refresh the marmita total
-      // and the legacy packaging counters derived from it.
-      this.clearSuggestedUnits(group.controls.number.value);
-      if (this.hasMultiplePresentations()) {
-        this.recalculateObtainedUnits(group.controls.number.value, false);
-      } else {
-        // With a single presentation the matrix cell and "Cant. obtenida" are
-        // the same value, so keep both controls aligned.
-        const units = this.positive(
-          group.controls.presentationUnits.at(0)?.controls.units.value
-        );
-        this.manualUnitsOverrides.add(group.controls.number.value);
-        if (group.controls.obtainedUnits.value !== units) {
-          group.controls.obtainedUnits.setValue(units, { emitEvent: false });
-        }
-      }
-      this.syncLegacyPackaging();
-      // Sin insumos, «Kilos totales» se deriva de las unidades recién capturadas.
-      this.syncTotalKgFromUnits(group.controls.number.value);
-      this.sheetRevision.update((value) => value + 1);
+      // Ruta única: matriz / columna "Cant. obtenida" comparten la misma celda.
+      this.syncPresentationUnitsChange(group.controls.number.value);
     });
 
     const ingredientKeys = [
@@ -1924,17 +2022,24 @@ export class ProductionComponent {
     const productionDate =
       structure?.productionDate || new Date().toISOString().slice(0, 10);
     const suggestedLot = this.autoManualLot(productionDate);
+    // Fuente prioritaria para planillas nuevas: valor guardado en Costos & Precios.
+    const costingKgPerBasket = this.getKgPerBasketFromCosting();
     this.manualSheetForm.patchValue(
       {
         lotNumber: structure?.lotNumber || suggestedLot,
         lotStructureId: structure?.id || '',
         productionDate,
         productName: structure?.productName || this.defaultProductName(),
-        expirationDate: structure?.expirationDate || '',
+        expirationDate:
+          structure?.expirationDate || this.addMonthsToIsoDate(productionDate, 12),
         commitmentReference: structure?.commitmentReference || '',
         ingredientMaterialIds: {
           starchKg: structure?.ingredientMaterialIds?.starchKg || '',
-          chemicalG: structure?.ingredientMaterialIds?.chemicalG || '',
+          // Planilla nueva: Benzoato por defecto. Estructura existente: se
+          // conserva su selección (incluido vacío = insumo histórico).
+          chemicalG: structure
+            ? structure.ingredientMaterialIds?.chemicalG || ''
+            : this.defaultChemicalMaterialId(),
           acidG: structure?.ingredientMaterialIds?.acidG || '',
         },
         operatorNotes: structure?.operatorNotes || '',
@@ -1942,7 +2047,9 @@ export class ProductionComponent {
           presentationKg:
             structure?.packaging.presentationKg || defaultPresentation.kg,
           kgPerBasket:
-            structure?.packaging.kgPerBasket || referenceKgPerBasket,
+            structure?.packaging.kgPerBasket ||
+            costingKgPerBasket ||
+            referenceKgPerBasket,
           cunetes: structure?.packaging.cunetes || 0,
           cajas: structure?.packaging.cajas || 0,
           rendimiento:
@@ -2076,6 +2183,14 @@ export class ProductionComponent {
     const previous = this.lotSuggestion();
     const current = String(control.value || '').trim();
     this.manualSheetForm.controls.productionDate.setValue(date, {emitEvent: false});
+    // EXP = fecha de producción + 12 meses exactos. Solo se sobrescribe al
+    // cambiar la fecha de producción; la edición manual de EXP se respeta.
+    const expiration = this.addMonthsToIsoDate(date, 12);
+    if (expiration) {
+      this.manualSheetForm.controls.expirationDate.setValue(expiration, {
+        emitEvent: false,
+      });
+    }
     const suggestion = this.autoManualLot(date);
     this.lotSuggestion.set(suggestion);
     if (!current || current === previous || /^\d{1,6}$/.test(current)) {
