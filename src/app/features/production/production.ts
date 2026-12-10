@@ -1152,7 +1152,7 @@ export class ProductionComponent {
   /**
    * Aplica las unidades capturadas en "Presentaciones y empaques" a todas las
    * marmitas de la planilla para la presentación indicada (misma captura por
-   * marmita), manteniendo sincronizadas matriz y "Cant. obtenida".
+   * marmita), manteniendo sincronizadas matriz y "Cant. obtenida / por presentación".
    */
   public setSheetCellUnitsForAllMarmitas(
     presentationIndex: number,
@@ -1160,6 +1160,7 @@ export class ProductionComponent {
   ): void {
     if (this.isSheetStructureLocked()) return;
     const next = this.positive(value);
+    // 1. Actualiza la celda de unidades en cada marmita y dispara la sincronización.
     for (const row of this.sheetMarmitas.controls) {
       const control = row.controls.presentationUnits.at(presentationIndex)?.controls.units;
       if (!control) continue;
@@ -1169,6 +1170,19 @@ export class ProductionComponent {
       }
       this.syncPresentationUnitsChange(row.controls.number.value);
     }
+    // 2. Garantiza que «Cant. obtenida / por presentación» tome el valor exacto
+    //    ingresado, independientemente de la ruta (múltiples vs sola presentación)
+    //    y fuerce la re-evaluación de la señal para actualizar la vista.
+    this.sheetRevision.update((value) => value + 1);
+    for (const row of this.sheetMarmitas.controls) {
+      const obtained = row.controls.obtainedUnits;
+      if (!obtained) continue;
+      const target = this.round(next);
+      if (obtained.value !== target) {
+        obtained.setValue(target, { emitEvent: false });
+      }
+    }
+    this.sheetRevision.update((value) => value + 1);
   }
 
   /**
