@@ -726,7 +726,7 @@
                 <button
                   type="button"
                   (click)="setSheetMarmitaCount(sheetMarmitas.length - 1)"
-                  [disabled]="sheetMarmitas.length <= minSheetMarmitas"
+                  [disabled]="sheetMarmitas.length <= minSheetMarmitas || isSheetStructureLocked()"
                   class="px-2 py-1 text-sm font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                   title="Quitar la última marmita"
                 >−</button>
@@ -737,13 +737,14 @@
                   [max]="maxSheetMarmitas"
                   [value]="sheetMarmitas.length"
                   (change)="setSheetMarmitaCount($any($event.target).value, $any($event.target))"
-                  class="w-14 border-x border-amber-200 px-2 py-1 text-center font-mono text-xs font-semibold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  [disabled]="isSheetStructureLocked()"
+                  class="w-14 border-x border-amber-200 px-2 py-1 text-center font-mono text-xs font-semibold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:cursor-not-allowed disabled:bg-stone-100"
                   title="Cantidad de marmitas de la planilla"
                 />
                 <button
                   type="button"
                   (click)="setSheetMarmitaCount(sheetMarmitas.length + 1)"
-                  [disabled]="sheetMarmitas.length >= maxSheetMarmitas"
+                  [disabled]="sheetMarmitas.length >= maxSheetMarmitas || isSheetStructureLocked()"
                   class="px-2 py-1 text-sm font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                   title="Agregar una marmita al final"
                 >+</button>
@@ -756,7 +757,7 @@
               Entre {{ minSheetMarmitas }} y {{ maxSheetMarmitas }} marmitas. Al reducir se eliminan las últimas filas;
               las filas conservadas mantienen sus datos.
               @if (manualSheetMode() === 'produccion') {
-                <span class="block">En el Paso 2 el cambio se guarda en la estructura al registrar la producción.</span>
+                <span class="block">En el Paso 2 las marmitas se heredan de la estructura y no se modifican aquí.</span>
               }
             </p>
           </div>
@@ -855,8 +856,9 @@
               <input
                 type="date"
                 formControlName="expirationDate"
-                class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                class="w-full bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:bg-stone-100"
               />
+              <span class="text-[11px] text-stone-500 mt-1 block">Automática: fecha de producción + 12 meses.</span>
             </div>
             <div>
               <label class="block text-xs font-semibold text-stone-700 mb-1">Referencia de compromiso</label>
@@ -943,7 +945,7 @@
                   {{ basketReconciliation().evaluated ? (basketReconciliation().ok ? 'cuadra' : 'revisar') : 'sin verificar' }}
                 </span>
                 <button type="button" (click)="applyBasketKgToGuava()"
-                  [disabled]="sheetTotals().basketsBase <= 0"
+                  [disabled]="sheetTotals().basketsBase <= 0 || isSheetStructureLocked()"
                   class="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                   title="Reemplazar los kilos de guayaba de cada marmita por cestas × kg/cesta. No altera unidades, merma ni tarifas.">
                   usar en guayaba kg
@@ -987,7 +989,7 @@
                   <button
                     type="button"
                     (click)="completeUnitsForActiveMarmita()"
-                    [disabled]="!hasMultiplePresentations() || remainingKgForActiveMarmita() <= 0"
+                    [disabled]="!hasMultiplePresentations() || remainingKgForActiveMarmita() <= 0 || isSheetStructureLocked()"
                     title="Convierte los kilos aún no asignados de la marmita activa en unidades de la presentación activa."
                     class="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -996,7 +998,7 @@
                   <button
                     type="button"
                     (click)="applyUnitsFromKilosToAll()"
-                    [disabled]="hasMultiplePresentations() || sheetTotals().totalKg <= 0"
+                    [disabled]="hasMultiplePresentations() || sheetTotals().totalKg <= 0 || isSheetStructureLocked()"
                     title="Calcula las unidades de todas las marmitas como Kilos totales ÷ peso por envase. Reemplaza capturas anteriores solo al pulsarlo."
                     class="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -1005,7 +1007,8 @@
                   <button
                     type="button"
                     (click)="addSheetPresentation()"
-                    class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                    [disabled]="isSheetStructureLocked()"
+                    class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <mat-icon class="text-sm">add</mat-icon>
                     Agregar presentación
@@ -1087,13 +1090,14 @@
                             step="0.01"
                             [value]="sheetCellUnits(activeSheetMarmita(), pi)"
                             (input)="setSheetCellUnits(activeSheetMarmita(), pi, $any($event.target).value)"
-                            class="w-full bg-white border border-stone-300 rounded-lg px-2 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-1 focus:ring-amber-500"
+                            [disabled]="isSheetStructureLocked()"
+                            class="w-full bg-white border border-stone-300 rounded-lg px-2 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:cursor-not-allowed disabled:bg-stone-100"
                             [title]="'Unidades de ' + presentationLabel(line.getRawValue()) + ' en la marmita ' + activeSheetMarmita() + '. Se refleja en la matriz y en Cant. obtenida.'"
                           />
                           <button
                             type="button"
                             (click)="applyActiveSheetCellUnitsToAllMarmitas(pi)"
-                            [disabled]="sheetCellUnits(activeSheetMarmita(), pi) <= 0"
+                            [disabled]="sheetCellUnits(activeSheetMarmita(), pi) <= 0 || isSheetStructureLocked()"
                             class="shrink-0 rounded-lg border border-amber-300 bg-amber-50 px-1.5 py-1.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                             title="Copiar las unidades de la marmita activa a todas las marmitas"
                           >A todas</button>
@@ -1133,7 +1137,7 @@
                         <button
                           type="button"
                           (click)="removeSheetPresentation(pi)"
-                          [disabled]="sheetPresentations.length <= 1"
+                          [disabled]="sheetPresentations.length <= 1 || isSheetStructureLocked()"
                           class="rounded-lg p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
                           title="Quitar presentación"
                         >
@@ -1519,7 +1523,8 @@
                             title="Sugerencia informativa: Kilos totales ÷ peso por envase">
                             Por kilos {{ unitsFromKilos(i + 1) | number:'1.2-2' }} ud
                             <button type="button" (click)="recalculateUnitsFromKilos(i + 1)"
-                              class="ml-0.5 rounded border border-stone-300 px-1 text-[9px] font-semibold text-stone-600 hover:bg-stone-100"
+                              [disabled]="isSheetStructureLocked()"
+                              class="ml-0.5 rounded border border-stone-300 px-1 text-[9px] font-semibold text-stone-600 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
                               title="Reemplazar la captura manual por las unidades calculadas desde kilos totales">usar</button>
                           </span>
                         }

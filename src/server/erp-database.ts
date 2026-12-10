@@ -2707,6 +2707,9 @@ export class ErpDatabase {
         id: String(line.id),
         label: line.label || String(line.presentation),
         presentation,
+        presentationCode: line.presentationCode
+          ? String(line.presentationCode)
+          : undefined,
         presentationKg: this.round(line.presentationKg, 4),
         // Recalculado desde todas las marmitas para que la estructura y la
         // planilla heredada cuadren exactamente.

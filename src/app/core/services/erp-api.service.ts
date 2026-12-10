@@ -1737,6 +1737,7 @@ export class ErpApiService {
         id: string;
         label?: string;
         presentation: ProductionSheetPresentationLine['presentation'];
+        presentationCode?: string;
         presentationKg: number;
         units?: number;
         unitRate?: number;
@@ -1806,6 +1807,7 @@ export class ErpApiService {
         id: string;
         label?: string;
         presentation: ProductionSheetPresentationLine['presentation'];
+        presentationCode?: string;
         presentationKg: number;
         units?: number;
         unitRate?: number;

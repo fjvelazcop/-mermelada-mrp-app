@@ -1,5 +1,5 @@
 import {ChangeDetectionStrategy, Component, inject, signal, computed} from '@angular/core';
-import {ReactiveFormsModule, FormGroup, FormControl, FormArray, Validators} from '@angular/forms';
+import {ReactiveFormsModule, FormGroup, FormControl, FormArray, AbstractControl, Validators} from '@angular/forms';
 import {DecimalPipe} from '@angular/common';
 import {MatIconModule} from '@angular/material/icon';
 import {ModuleHelpComponent} from '../../shared/components/module-help/module-help';
@@ -341,6 +341,13 @@ export class ProductionComponent {
   public canCreateManualSheet = computed(
     () => this.isAdminOrMaster() || this.api.isSupervisorPlanta()
   );
+  /**
+   * En el Paso 2 la estructura heredada es de solo lectura: solo la fecha de
+   * producción y las notas pueden ajustarse antes de registrar la producción.
+   */
+  public isSheetStructureLocked = computed(
+    () => this.manualSheetMode() === 'produccion'
+  );
   public pendingSalesOrders = computed(() => {
     return this.api.salesOrders().filter(s => s.status === 'pendiente' || s.status === 'en_produccion');
   });
@@ -491,6 +498,7 @@ export class ProductionComponent {
 
   /** Adds another presentation to the sheet. */
   public addSheetPresentation(): void {
+    if (this.isSheetStructureLocked()) return;
     if (this.sheetPresentations.length >= 20) {
       this.api.showToast(
         'La planilla admite como máximo 20 presentaciones.',
@@ -519,6 +527,7 @@ export class ProductionComponent {
 
   /** Removes a presentation, keeping at least one line on the sheet. */
   public removeSheetPresentation(index: number): void {
+    if (this.isSheetStructureLocked()) return;
     if (this.sheetPresentations.length <= 1) {
       this.api.showToast(
         'La planilla debe conservar al menos una presentación.',
@@ -541,6 +550,10 @@ export class ProductionComponent {
    * renumerar las filas que ya tienen datos capturados.
    */
   public setSheetMarmitaCount(value: unknown, input?: HTMLInputElement): void {
+    if (this.isSheetStructureLocked()) {
+      if (input) input.value = String(this.sheetMarmitas.length);
+      return;
+    }
     const parsed = Math.trunc(Number(value));
     if (!Number.isFinite(parsed)) {
       this.api.showToast(
@@ -596,7 +609,9 @@ export class ProductionComponent {
   }
 
   /** Keeps every marmita's manual unit distribution aligned with the lines. */
-  private syncPresentationUnits(): void {
+  private syncPresentationUnits(
+    options: { syncTotalKg?: boolean; preserveObtainedUnits?: boolean } = {}
+  ): void {
     const lines = this.sheetPresentations.getRawValue();
     for (const row of this.sheetMarmitas.controls) {
       const array = row.controls.presentationUnits;
@@ -622,21 +637,31 @@ export class ProductionComponent {
     // Rebuilding the FormArray with emitEvent:false would otherwise leave
     // "Cant. obtenida" with a total from the previous presentation set. Sum the
     // captured cells (by presentation id) without deriving units from kilos.
-    this.syncObtainedUnitsFromCells();
+    this.syncObtainedUnitsFromCells(options);
   }
 
   /** Keeps "Cant. obtenida" equal to the units actually captured in the matrix. */
-  private syncObtainedUnitsFromCells(): void {
+  private syncObtainedUnitsFromCells(
+    options: { syncTotalKg?: boolean; preserveObtainedUnits?: boolean } = {}
+  ): void {
     for (const row of this.sheetMarmitas.controls) {
       const cells = row.controls.presentationUnits.getRawValue();
       if (cells.length === 0) continue;
       const units = this.round(sumPresentationUnits(cells));
-      if (row.controls.obtainedUnits.value !== units) {
+      // Al cargar una estructura guardada se conserva «Cant. obtenida» tal
+      // como se registró, aunque una estructura vieja no traiga la matriz.
+      if (
+        !options.preserveObtainedUnits &&
+        row.controls.obtainedUnits.value !== units
+      ) {
         row.controls.obtainedUnits.setValue(units, { emitEvent: false });
       }
       // La matriz también puede cambiar al agregar/quitar presentaciones o al
       // aplicar una sugerencia: mantiene los kilos derivados de envases al día.
-      this.syncTotalKgFromUnits(row.controls.number.value);
+      // Al cargar una estructura guardada se conservan sus kilos capturados.
+      if (options.syncTotalKg !== false) {
+        this.syncTotalKgFromUnits(row.controls.number.value);
+      }
     }
     this.sheetRevision.update((value) => value + 1);
   }
@@ -976,6 +1001,7 @@ export class ProductionComponent {
    * presentación activa. No toca capturas ya registradas en otras celdas.
    */
   public async completeUnitsForActiveMarmita(): Promise<void> {
+    if (this.isSheetStructureLocked()) return;
     const marmitaNumber = this.activeSheetMarmita();
     const presentationIndex = this.activeSheetPresentation();
     const line = this.sheetPresentationLines()[presentationIndex];
@@ -1025,6 +1051,7 @@ export class ProductionComponent {
    * acción explícita y deja constancia en la estructura activa.
    */
   public async applyUnitsFromKilosToAll(): Promise<void> {
+    if (this.isSheetStructureLocked()) return;
     if (this.hasMultiplePresentations()) {
       this.api.showToast(
         'Con varias presentaciones capture las unidades de cada envase en la matriz.',
@@ -1094,6 +1121,7 @@ export class ProductionComponent {
     presentationIndex: number,
     value: unknown
   ): void {
+    if (this.isSheetStructureLocked()) return;
     const row = this.sheetMarmitas.controls.find(
       (control) => control.controls.number.value === marmitaNumber
     );
@@ -1116,6 +1144,7 @@ export class ProductionComponent {
   public applyActiveSheetCellUnitsToAllMarmitas(
     presentationIndex: number
   ): void {
+    if (this.isSheetStructureLocked()) return;
     const units = this.sheetCellUnits(
       this.activeSheetMarmita(),
       presentationIndex
@@ -1139,6 +1168,7 @@ export class ProductionComponent {
     presentationIndex: number,
     value: unknown
   ): void {
+    if (this.isSheetStructureLocked()) return;
     const next = this.positive(value);
     for (const row of this.sheetMarmitas.controls) {
       const control = row.controls.presentationUnits.at(presentationIndex)?.controls.units;
@@ -1735,6 +1765,7 @@ export class ProductionComponent {
 
   /** Explicit opt-in to replace a manual capture with the kilos-derived units. */
   public recalculateUnitsFromKilos(number: number): void {
+    if (this.isSheetStructureLocked()) return;
     this.recalculateObtainedUnits(number, true);
     this.api.showToast(`Unidades de la Marmita ${number} calculadas desde kilos totales.`);
   }
@@ -1916,6 +1947,58 @@ export class ProductionComponent {
     }
   }
 
+  /**
+   * Código de catálogo que debe mostrarse en el selector al heredar una
+   * estructura. Conserva el código original y, para estructuras viejas que
+   * solo guardaron el enum, intenta emparejarlo por etiqueta y peso.
+   */
+  private resolveSheetPresentationCode(line: {
+    presentation?: string;
+    presentationCode?: string;
+    label?: string;
+    presentationKg?: number;
+  }): string {
+    const options = this.presentationOptions();
+    const stored = String(line.presentationCode || line.presentation || '').trim();
+    if (stored && options.some((option) => option.code === stored)) return stored;
+    const label = String(line.label || '').trim().toLowerCase();
+    const kg = Number(line.presentationKg) || 0;
+    const match = options.find(
+      (option) =>
+        Boolean(label) &&
+        option.label.trim().toLowerCase() === label &&
+        (kg <= 0 || Math.abs(option.kg - kg) <= 0.001)
+    );
+    if (match) return match.code;
+    return stored && stored !== 'otra' ? stored : 'otra';
+  }
+
+  /**
+   * El Paso 2 hereda la estructura guardada: lote, producto, EXP, insumos,
+   * empaques, presentaciones, marmitas y sus unidades quedan de solo lectura.
+   * Solo la fecha de producción y las notas del operador pueden ajustarse.
+   */
+  private applySheetStructureLock(): void {
+    const locked = this.isSheetStructureLocked();
+    const controls = this.manualSheetForm.controls;
+    const toggle = (control: AbstractControl, disable: boolean) => {
+      // Al bloquear se desciende siempre: al reconstruir los FormArray sus
+      // hijos nuevos pueden quedar habilitados aunque el array esté deshabilitado.
+      if (disable) control.disable({ emitEvent: false });
+      if (!disable && control.disabled) control.enable({ emitEvent: false });
+    };
+    const lockedControls: AbstractControl[] = [
+      controls.lotNumber,
+      controls.productName,
+      controls.expirationDate,
+      controls.commitmentReference,
+      controls.ingredientMaterialIds,
+      controls.marmitas,
+      controls.packaging,
+    ];
+    for (const control of lockedControls) toggle(control, locked);
+  }
+
   private resetManualSheetForm(structure?: ProductionLotStructure | null) {
     this.manualUnitsOverrides.clear();
     this.manualTotalKgOverrides.clear();
@@ -1926,17 +2009,24 @@ export class ProductionComponent {
     this.sheetPresentations.clear();
 
     const defaultPresentation = this.presentationOptions()[0];
+    const loadingSavedStructure = Boolean(structure);
     const structureLines = structure?.packaging.presentations?.length
-      ? structure.packaging.presentations.map((line) => ({
-          id: String(line.id),
-          label: line.label || this.presentationLabel(line),
-          presentation: String(line.presentation),
-          presentationKg: Number(line.presentationKg) || defaultPresentation.kg,
-          // Costos congelados en la estructura (Paso 1). Se conservan para que
-          // «Costos y valoración» muestre exactamente la misma valoración.
-          unitRate: line.unitRate,
-          packagingUnitCost: line.packagingUnitCost,
-        }))
+      ? structure.packaging.presentations.map((line) => {
+          const presentation = this.resolveSheetPresentationCode(line);
+          return {
+            id: String(line.id),
+            label:
+              line.label ||
+              this.presentationLabel({ ...line, presentation }),
+            presentation,
+            presentationCode: presentation,
+            presentationKg: Number(line.presentationKg) || defaultPresentation.kg,
+            // Costos congelados en la estructura (Paso 1). Se conservan para que
+            // «Costos y valoración» muestre exactamente la misma valoración.
+            unitRate: line.unitRate,
+            packagingUnitCost: line.packagingUnitCost,
+          };
+        })
       : [
           {
             id: `legacy-${structure?.id || this.newPresentationId()}`,
@@ -2086,12 +2176,62 @@ export class ProductionComponent {
     );
     this.lotSuggestion.set(suggestedLot);
     this.selectedLotStructureId.set(structure?.id || '');
-    this.syncPresentationUnits();
-    this.syncLegacyPackaging();
-    this.suggestUnitsForUncapturedMarmitas();
-    // Estructuras viejas pueden traer kilos en 0 con unidades capturadas:
-    // se completan desde los envases sin marcarlos como captura manual.
-    this.syncAllTotalKgFromUnits();
+    // Al cargar una estructura guardada no se derivan kilos ni se recalcula
+    // «Cant. obtenida»: la matriz y los totales deben quedar exactamente como
+    // se capturaron en el Paso 1.
+    this.syncPresentationUnits({
+      syncTotalKg: !loadingSavedStructure,
+      preserveObtainedUnits: loadingSavedStructure,
+    });
+    if (loadingSavedStructure) {
+      // Compatibilidad con estructuras viejas: si no guardaron las unidades
+      // por marmita pero sí el total por presentación, se recupera ese total
+      // sin inventar una distribución distinta a la almacenada.
+      const firstRow = this.sheetMarmitas.at(0);
+      if (firstRow) {
+        let recovered = false;
+        structureLines.forEach((line, index) => {
+          const captured = this.sheetMarmitas.controls.reduce(
+            (sum, row) =>
+              sum +
+              this.positive(
+                row.controls.presentationUnits.at(index)?.controls.units.value
+              ),
+            0
+          );
+          const stored = this.positive(
+            structure?.packaging.presentations?.find(
+              (item) => String(item.id) === line.id
+            )?.units ?? structure?.packaging.presentations?.[index]?.units
+          );
+          if (captured <= 0 && stored > 0) {
+            firstRow.controls.presentationUnits
+              .at(index)
+              ?.controls.units.setValue(stored, { emitEvent: false });
+            recovered = true;
+          }
+        });
+        if (recovered) {
+          const rowUnits = this.round(
+            sumPresentationUnits(
+              firstRow.controls.presentationUnits.getRawValue()
+            )
+          );
+          if (rowUnits > this.positive(firstRow.controls.obtainedUnits.value)) {
+            firstRow.controls.obtainedUnits.setValue(rowUnits, {
+              emitEvent: false,
+            });
+          }
+          this.manualUnitsOverrides.add(firstRow.controls.number.value);
+        }
+      }
+    } else {
+      this.syncLegacyPackaging();
+      this.suggestUnitsForUncapturedMarmitas();
+      // Planillas nuevas: si no hay insumos, los kilos se derivan de envases.
+      this.syncAllTotalKgFromUnits();
+    }
+    this.applySheetStructureLock();
     this.sheetRevision.update((value) => value + 1);
   }
 
@@ -2205,28 +2345,38 @@ export class ProductionComponent {
 
   /** Recalcula la sugerencia cuando cambia la fecha base del lote. */
   public onSheetProductionDateChange(date: string) {
+    const normalizedDate = String(date || '').trim();
+    this.manualSheetForm.controls.productionDate.setValue(normalizedDate, {
+      emitEvent: false,
+    });
+    // EXP = fecha de producción + 12 meses exactos, sin desfase de zona.
+    const expiration = this.addMonthsToIsoDate(normalizedDate, 12);
+    this.manualSheetForm.controls.expirationDate.setValue(expiration, {
+      emitEvent: false,
+    });
+
+    // Paso 2: la estructura cargada es la fuente de verdad. Cambiar la fecha
+    // solo ajusta fecha/EXP; no debe renumerar el lote ni cargar otra
+    // estructura (eso haría que la planilla dejara de coincidir con el lote).
+    if (this.manualSheetMode() === 'produccion') {
+      this.sheetRevision.update((value) => value + 1);
+      return;
+    }
+
     const control = this.manualSheetForm.controls.lotNumber;
     const previous = this.lotSuggestion();
     const current = String(control.value || '').trim();
-    this.manualSheetForm.controls.productionDate.setValue(date, {emitEvent: false});
-    // EXP = fecha de producción + 12 meses exactos. Solo se sobrescribe al
-    // cambiar la fecha de producción; la edición manual de EXP se respeta.
-    const expiration = this.addMonthsToIsoDate(date, 12);
-    if (expiration) {
-      this.manualSheetForm.controls.expirationDate.setValue(expiration, {
-        emitEvent: false,
-      });
-    }
-    const suggestion = this.autoManualLot(date);
+    const suggestion = this.autoManualLot(normalizedDate);
     this.lotSuggestion.set(suggestion);
     if (!current || current === previous || /^\d{1,6}$/.test(current)) {
       control.setValue(suggestion, {emitEvent: false});
       this.tryAutoLoadStructureByLotNumber(suggestion);
     } else {
-      const normalized = normalizeLotNumber(current, date);
+      const normalized = normalizeLotNumber(current, normalizedDate);
       control.setValue(normalized, {emitEvent: false});
       this.tryAutoLoadStructureByLotNumber(normalized);
     }
+    this.sheetRevision.update((value) => value + 1);
   }
 
   public closeManualSheetModal() {
@@ -2244,6 +2394,9 @@ export class ProductionComponent {
         id: line.id,
         label: line.label,
         presentation: presentationTypeForCode(line.presentation),
+        // Código del catálogo: conserva presentaciones personalizadas al
+        // recargar la estructura (el enum cerrado las reduce a «otra»).
+        presentationCode: line.presentation,
         presentationKg: line.presentationKg,
         units: line.units,
         unitRate: cost?.unitRate ?? 0,
@@ -2296,6 +2449,7 @@ export class ProductionComponent {
    * el botón no se dispara al cambiar el peso de la cesta ni al abrir la planilla.
    */
   public async applyBasketKgToGuava(): Promise<void> {
+    if (this.isSheetStructureLocked()) return;
     const kgPerBasket = this.basketKgPerBasket();
     if (kgPerBasket <= 0) {
       this.api.showToast('Capture un peso por cesta mayor que cero.', 'error');
@@ -2345,6 +2499,10 @@ export class ProductionComponent {
     }
     if (this.manualSheetForm.invalid) {
       this.manualSheetForm.markAllAsTouched();
+      this.api.showToast(
+        'Complete los campos obligatorios de la planilla antes de guardar.',
+        'error'
+      );
       return;
     }
     const presentationRows = this.sheetPresentationRows();
@@ -2360,6 +2518,24 @@ export class ProductionComponent {
       return;
     }
     const sheetPayload = this.buildSheetPayload();
+
+    if (this.manualSheetMode() === 'estructura') {
+      const editing = Boolean(this.editingLotStructureId());
+      const confirmed = window.confirm(
+        [
+          `¿${editing ? 'Actualizar' : 'Guardar'} la estructura del lote ${sheetPayload.lotNumber}?`,
+          '',
+          `Fecha de producción: ${sheetPayload.productionDate}`,
+          `EXP: ${sheetPayload.expirationDate || 'sin definir'}`,
+          `Marmitas: ${sheetPayload.marmitas.length}`,
+          `Presentaciones: ${presentationRows.length}`,
+          `Unidades: ${this.round(totalUnits, 2)}`,
+          '',
+          'Al pasar al Paso 2 se cargarán exactamente estos datos. Verifique que todo esté correcto.',
+        ].join('\n')
+      );
+      if (!confirmed) return;
+    }
 
     this.isSavingManualSheet.set(true);
     try {
@@ -2404,6 +2580,21 @@ export class ProductionComponent {
         );
         return;
       }
+      const confirmed = window.confirm(
+        [
+          `¿Registrar la producción del lote ${structure.lotNumber}?`,
+          '',
+          `Fecha de producción: ${sheetPayload.productionDate}`,
+          `EXP: ${sheetPayload.expirationDate || 'sin definir'}`,
+          `Marmitas: ${sheetPayload.marmitas.length}`,
+          `Presentaciones: ${presentationRows.length}`,
+          `Unidades: ${this.round(totalUnits, 2)}`,
+          '',
+          'Se guardarán la fecha y la EXP en la estructura y se descontará inventario cuando corresponda. Esta acción no se puede deshacer.',
+        ].join('\n')
+      );
+      if (!confirmed) return;
+
       // El servidor usa la estructura como fuente de verdad de las marmitas.
       // Persistimos la planilla actual (incluida la cantidad de filas) antes de
       // crear la orden para que la producción refleje lo capturado en pantalla.

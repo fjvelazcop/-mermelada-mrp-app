@@ -315,6 +315,9 @@ export const manualProductionSheetPresentationSchema = z.object({
   id: z.string().trim().min(1).max(80),
   label: z.string().trim().min(1).max(120).optional(),
   presentation: presentationSchema,
+  // Código original del catálogo; permite conservar presentaciones
+  // personalizadas que el enum cerrado no puede representar.
+  presentationCode: z.string().trim().min(1).max(80).optional(),
   presentationKg: positive,
   units: money.optional(),
   unitRate: money.optional(),

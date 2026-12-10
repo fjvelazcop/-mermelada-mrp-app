@@ -394,6 +394,8 @@ export interface ProductionSheetPresentationLine {
   id: string;
   label: string;
   presentation: PresentationType;
+  /** Código original del catálogo; conserva presentaciones personalizadas. */
+  presentationCode?: string;
   presentationKg: number;
   /** Total units of this presentation across every marmita of the sheet. */
   units: number;
