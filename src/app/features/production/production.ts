@@ -613,30 +613,41 @@ export class ProductionComponent {
     options: { syncTotalKg?: boolean; preserveObtainedUnits?: boolean } = {}
   ): void {
     const lines = this.sheetPresentations.getRawValue();
+    const desiredIds = new Set(lines.map((line) => line.id));
     for (const row of this.sheetMarmitas.controls) {
       const array = row.controls.presentationUnits;
-      const current = new Map(
-        array.getRawValue().map((item) => [item.presentationId, item.units])
-      );
-      array.clear({ emitEvent: false });
-      for (const line of lines) {
-        array.push(
-          new FormGroup({
-            presentationId: new FormControl<string>(line.id, {
-              nonNullable: true,
-            }),
-            units: new FormControl<number>(this.positive(current.get(line.id)), {
-              nonNullable: true,
-              validators: [Validators.min(0)],
-            }),
-          }),
-          { emitEvent: false }
-        );
+      // Quita solo las celdas de presentaciones que ya no existen.
+      for (let index = array.length - 1; index >= 0; index -= 1) {
+        if (
+          !desiredIds.has(array.at(index).controls.presentationId.value)
+        ) {
+          array.removeAt(index, { emitEvent: false });
+        }
       }
+      // Reordena y agrega las celdas faltantes conservando las instancias
+      // existentes: la matriz y «Cant. obtenida / por presentación» quedan
+      // enlazadas al mismo FormControl aunque cambie el conjunto de líneas.
+      lines.forEach((line, index) => {
+        const currentIndex = array.controls.findIndex(
+          (group) => group.controls.presentationId.value === line.id
+        );
+        if (currentIndex === index) return;
+        if (currentIndex === -1) {
+          array.insert(
+            index,
+            this.buildPresentationUnitGroup(line.id, 0),
+            { emitEvent: false }
+          );
+          return;
+        }
+        const control = array.at(currentIndex);
+        array.removeAt(currentIndex, { emitEvent: false });
+        array.insert(index, control, { emitEvent: false });
+      });
     }
-    // Rebuilding the FormArray with emitEvent:false would otherwise leave
-    // "Cant. obtenida" with a total from the previous presentation set. Sum the
-    // captured cells (by presentation id) without deriving units from kilos.
+    // Al quitar o agregar celdas con emitEvent:false, «Cant. obtenida» podría
+    // quedar con el total del conjunto anterior. Suma las celdas capturadas
+    // (por id de presentación) sin derivar unidades desde kilos.
     this.syncObtainedUnitsFromCells(options);
   }
 
@@ -1116,73 +1127,30 @@ export class ProductionComponent {
   }
 
   /**
-   * Valor común de una presentación entre todas las marmitas. Devuelve `null`
-   * cuando hay cantidades distintas para que el campo superior muestre
-   * «valores distintos» sin falsear un total.
+   * «Unidades por presentación»: escribe la cantidad indicada en la marmita
+   * activa para la presentación de la fila. La matriz «Unidades por marmita y
+   * presentación» y «Cant. obtenida / por presentación» usan el mismo control,
+   * por lo que quedan sincronizados de inmediato.
    */
-  public sheetPresentationSharedUnits(
-    presentationIndex: number
-  ): number | null {
-    this.sheetRevision();
-    if (this.sheetMarmitas.length === 0) return 0;
-    const values = this.sheetMarmitas.controls.map((row) =>
-      this.positive(
-        row.controls.presentationUnits.at(presentationIndex)?.controls.units
-          .value
-      )
-    );
-    const first = values[0];
-    return values.every((value) => Math.abs(value - first) <= 0.0001)
-      ? first
-      : null;
-  }
-
-  /**
-   * «Unidades por presentación (todas las marmitas)»: aplica la misma cantidad
-   * a cada marmita de la planilla para la presentación indicada, manteniendo
-   * sincronizadas la matriz y «Cant. obtenida / por presentación».
-   */
-  public setSheetPresentationUnitsForAllMarmitas(
-    presentationIndex: number,
-    value: unknown
-  ): void {
-    this.setSheetCellUnitsForAllMarmitas(presentationIndex, value);
-  }
-
-  /**
-   * Aplica las unidades capturadas en "Presentaciones y empaques" a todas las
-   * marmitas de la planilla para la presentación indicada (misma captura por
-   * marmita), manteniendo sincronizadas matriz y "Cant. obtenida / por presentación".
-   */
-  public setSheetCellUnitsForAllMarmitas(
+  public setSheetCellUnitsForActiveMarmita(
     presentationIndex: number,
     value: unknown
   ): void {
     if (this.isSheetStructureLocked()) return;
+    const marmitaNumber = this.activeSheetMarmita();
+    const row = this.sheetRowFor(marmitaNumber);
+    const control = row?.controls.presentationUnits.at(presentationIndex)
+      ?.controls.units;
+    if (!row || !control) return;
     const next = this.positive(value);
-    // 1. Actualiza la celda de unidades en cada marmita y dispara la sincronización.
-    for (const row of this.sheetMarmitas.controls) {
-      const control = row.controls.presentationUnits.at(presentationIndex)?.controls.units;
-      if (!control) continue;
-      if (control.value !== next) {
-        control.setValue(next, {emitEvent: false});
-        control.markAsDirty();
-      }
-      this.syncPresentationUnitsChange(row.controls.number.value);
+    if (control.value !== next) {
+      // emitEvent:false evita el doble recálculo; la sincronización completa
+      // (matriz, sumatorias y «Cant. obtenida») se hace una sola vez abajo.
+      control.setValue(next, { emitEvent: false });
+      control.markAsDirty();
     }
-    // 2. Garantiza que «Cant. obtenida / por presentación» tome el valor exacto
-    //    ingresado, independientemente de la ruta (múltiples vs sola presentación)
-    //    y fuerce la re-evaluación de la señal para actualizar la vista.
-    this.sheetRevision.update((value) => value + 1);
-    for (const row of this.sheetMarmitas.controls) {
-      const obtained = row.controls.obtainedUnits;
-      if (!obtained) continue;
-      const target = this.round(next);
-      if (obtained.value !== target) {
-        obtained.setValue(target, { emitEvent: false });
-      }
-    }
-    this.sheetRevision.update((value) => value + 1);
+    this.syncPresentationUnitsChange(marmitaNumber);
+    this.sheetRevision.update((revision) => revision + 1);
   }
 
   /**
@@ -1810,6 +1778,18 @@ export class ProductionComponent {
     );
   }
 
+  private buildPresentationUnitGroup(presentationId: string, units: number) {
+    return new FormGroup({
+      presentationId: new FormControl<string>(presentationId, {
+        nonNullable: true,
+      }),
+      units: new FormControl<number>(units, {
+        nonNullable: true,
+        validators: [Validators.min(0)],
+      }),
+    });
+  }
+
   private buildMarmitaGroup(number: number) {
     const nonNegative = [Validators.min(0)];
     const group = new FormGroup({
@@ -2111,15 +2091,7 @@ export class ProductionComponent {
         group.controls.presentationUnits.clear({ emitEvent: false });
         for (const cell of cells) {
           group.controls.presentationUnits.push(
-            new FormGroup({
-              presentationId: new FormControl<string>(cell.presentationId, {
-                nonNullable: true,
-              }),
-              units: new FormControl<number>(cell.units, {
-                nonNullable: true,
-                validators: [Validators.min(0)],
-              }),
-            }),
+            this.buildPresentationUnitGroup(cell.presentationId, cell.units),
             { emitEvent: false }
           );
         }
