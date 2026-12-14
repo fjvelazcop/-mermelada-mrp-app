@@ -1888,9 +1888,9 @@ export class ProductionComponent {
     ] as const;
     for (const key of ingredientKeys) {
       group.controls[key].valueChanges.subscribe(() => {
-        // A change in the ingredients is a relevant base change: estimate the
-        // total kilos again and clear a previous manual adjustment.
-        this.recalculateTotalKg(group.controls.number.value, true);
+        // Los insumos no sobrescriben «Kilos totales»: ese valor es la referencia
+        // del lote y se conserva al capturar insumos en cualquier marmita.
+        this.sheetRevision.update((value) => value + 1);
       });
     }
 
